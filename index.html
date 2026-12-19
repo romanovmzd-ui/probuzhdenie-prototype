@@ -24,9 +24,14 @@
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-    #map { position: absolute; inset: 0; z-index: 1; background: #101827; }
+    #map {
+      position: fixed; inset: 0; z-index: 1;
+      width: 100%; height: 100vh; height: 100dvh;
+      background: #101827;
+    }
     .leaflet-container { background: #131d2b; font: inherit; }
-    .leaflet-tile { filter: brightness(.72) saturate(.72) hue-rotate(7deg); }
+    /* Не применяем фильтр к тайлам: он затемнял карту и делал цвета грязными. */
+    .leaflet-tile { filter: none; }
     .leaflet-control-attribution { font-size: 9px !important; background: rgba(8,13,25,.75) !important; color: #b7c4d9 !important; }
     .leaflet-control-attribution a { color: #9ccaff !important; }
     .topbar {
@@ -161,10 +166,38 @@
 
       const map = L.map('map', { zoomControl: false, tap: true }).setView(DEFAULT_CENTER, 17);
       L.control.zoom({ position: 'bottomright' }).addTo(map);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+      const tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        subdomains: 'abcd',
+        maxZoom: 20,
+        maxNativeZoom: 19,
+        keepBuffer: 3,
+        updateWhenIdle: false,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'
       }).addTo(map);
+
+      // На мобильном Safari размеры viewport могут меняться после GPS,
+      // показа/скрытия панелей браузера и возвращения из фонового режима.
+      let mapRefreshFrame = 0;
+      function refreshMapSize() {
+        if (mapRefreshFrame) cancelAnimationFrame(mapRefreshFrame);
+        mapRefreshFrame = requestAnimationFrame(() => {
+          map.invalidateSize({ pan: false, debounceMoveend: true });
+          mapRefreshFrame = 0;
+        });
+      }
+
+      // Если сервер тайлов временно не ответил, один раз перезапрашиваем слой.
+      let tileRetryTimer = null;
+      let lastTileRetry = 0;
+      tiles.on('tileerror', () => {
+        const now = Date.now();
+        if (tileRetryTimer || now - lastTileRetry < 15000) return;
+        lastTileRetry = now;
+        tileRetryTimer = window.setTimeout(() => {
+          tiles.redraw();
+          tileRetryTimer = null;
+        }, 1800);
+      });
 
       const $ = (id) => document.getElementById(id);
       let save = loadSave();
@@ -239,6 +272,7 @@
           accuracyCircle.setLatLng(latlng).setRadius(Math.max(accuracy || 20, 10));
         }
         if (pan) map.setView(latlng, 17, { animate: true });
+        refreshMapSize();
         if (!objectsInitializedAt) createObjectMarkers(latlng);
         updateSelectedSheet();
       }
@@ -344,8 +378,21 @@
       renderStats();
       createObjectMarkers(DEFAULT_CENTER);
       setStatus('<strong>Демо-центр: Милан</strong><br>Нажмите «Тестовая позиция», чтобы проверить взаимодействия без GPS, или разрешите геолокацию.');
-      window.addEventListener('resize', () => map.invalidateSize());
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) map.invalidateSize(); });
+      window.addEventListener('resize', refreshMapSize, { passive: true });
+      window.addEventListener('orientationchange', () => window.setTimeout(refreshMapSize, 250), { passive: true });
+      window.addEventListener('pageshow', () => window.setTimeout(refreshMapSize, 100), { passive: true });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) window.setTimeout(refreshMapSize, 150);
+      });
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', refreshMapSize, { passive: true });
+        window.visualViewport.addEventListener('scroll', refreshMapSize, { passive: true });
+      }
+      if ('ResizeObserver' in window) {
+        const mapResizeObserver = new ResizeObserver(refreshMapSize);
+        mapResizeObserver.observe($('map'));
+      }
+      window.addEventListener('load', () => window.setTimeout(refreshMapSize, 100));
     })();
   </script>
 </body>
