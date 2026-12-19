@@ -168,8 +168,9 @@
       L.control.zoom({ position: 'bottomright' }).addTo(map);
       const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
-        keepBuffer: 3,
-        updateWhenIdle: false,
+        keepBuffer: 2,
+        updateWhenIdle: true,
+        updateWhenZooming: false,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
       }).addTo(map);
 
@@ -184,18 +185,8 @@
         });
       }
 
-      // Если сервер тайлов временно не ответил, один раз перезапрашиваем слой.
-      let tileRetryTimer = null;
-      let lastTileRetry = 0;
-      tiles.on('tileerror', () => {
-        const now = Date.now();
-        if (tileRetryTimer || now - lastTileRetry < 15000) return;
-        lastTileRetry = now;
-        tileRetryTimer = window.setTimeout(() => {
-          tiles.redraw();
-          tileRetryTimer = null;
-        }, 1800);
-      });
+      // Не вызываем tiles.redraw() при каждой ошибке отдельного тайла:
+      // это заставляло Safari перезагружать всю подложку и вызывало мерцание/скачки.
 
       const $ = (id) => document.getElementById(id);
       let save = loadSave();
@@ -294,6 +285,7 @@
             objectAnchorIsDemo = false;
           }
           updatePlayerOnMap(position.coords, position.coords.accuracy, true);
+          window.setTimeout(refreshMapSize, 250);
           setStatus(`<strong>GPS определён</strong><br>Точность около ${Math.round(position.coords.accuracy)} м. Объекты размещены рядом с вами.`);
           $('locateBtn').disabled = false; $('locateBtn').textContent = '◎ Обновить местоположение';
           if (watchId !== null) navigator.geolocation.clearWatch(watchId);
@@ -376,20 +368,16 @@
       renderStats();
       createObjectMarkers(DEFAULT_CENTER);
       setStatus('<strong>Демо-центр: Милан</strong><br>Нажмите «Тестовая позиция», чтобы проверить взаимодействия без GPS, или разрешите геолокацию.');
-      window.addEventListener('resize', refreshMapSize, { passive: true });
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(refreshMapSize, 180);
+      }, { passive: true });
       window.addEventListener('orientationchange', () => window.setTimeout(refreshMapSize, 250), { passive: true });
       window.addEventListener('pageshow', () => window.setTimeout(refreshMapSize, 100), { passive: true });
       document.addEventListener('visibilitychange', () => {
         if (!document.hidden) window.setTimeout(refreshMapSize, 150);
       });
-      if (window.visualViewport) {
-        window.visualViewport.addEventListener('resize', refreshMapSize, { passive: true });
-        window.visualViewport.addEventListener('scroll', refreshMapSize, { passive: true });
-      }
-      if ('ResizeObserver' in window) {
-        const mapResizeObserver = new ResizeObserver(refreshMapSize);
-        mapResizeObserver.observe($('map'));
-      }
       window.addEventListener('load', () => window.setTimeout(refreshMapSize, 100));
     })();
   </script>
