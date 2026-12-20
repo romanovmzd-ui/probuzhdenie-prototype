@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="Технический прототип геолокационной игры: карта, GPS и магические объекты.">
+  <title>Пробуждение — прототип 0.1 · 3D</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090e1b;
+      --panel: rgba(12, 19, 36, .94);
+      --panel-2: rgba(20, 30, 52, .96);
+      --line: rgba(150, 177, 220, .18);
+      --muted: #9eacc5;
+      --text: #eef4ff;
+      --blue: #79baff;
+      --violet: #ba8cff;
+      --green: #83e0bb;
+      --danger: #ff9a9a;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    #map {
+      position: fixed; inset: 0; z-index: 1;
+      width: 100%; height: 100vh; height: 100dvh;
+      background: #101827;
+    }
+    .maplibregl-map { font: inherit; }
+    .maplibregl-canvas { outline: none; }
+    /* Обычный мир: карта светлее и нейтральная. Магическое зрение: темнее и сине-фиолетовая.
+       Фильтр действует только на саму карту, маркеры остаются яркими. */
+    .maplibregl-canvas { filter: brightness(1.55) saturate(.85) contrast(1.05); transition: filter .6s ease; }
+    #map.magic .maplibregl-canvas { filter: sepia(.9) hue-rotate(215deg) saturate(2.1) brightness(.85) contrast(1.1); }
+    .maplibregl-ctrl-bottom-right { bottom: 270px; }
+    .maplibregl-ctrl-group { background: rgba(14,22,41,.92); border: 1px solid var(--line); }
+    .maplibregl-ctrl-group button { background-color: transparent; border-color: var(--line); box-shadow: none; }
+    .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+    .footer-note a { color: #9ccaff; text-decoration: none; }
+    .topbar {
+      position: absolute; z-index: 500; top: max(10px, env(safe-area-inset-top)); left: 12px; right: 12px;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; pointer-events: none;
+    }
+    .brand, .top-actions { pointer-events: auto; }
+    .brand { padding: 11px 14px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); backdrop-filter: blur(14px); box-shadow: 0 8px 26px #0005; }
+    .brand-title { font-size: 13px; font-weight: 800; letter-spacing: .16em; }
+    .brand-sub { margin-top: 3px; color: var(--muted); font-size: 10px; letter-spacing: .08em; }
+    .top-actions { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+    button { border: 1px solid var(--line); border-radius: 13px; padding: 11px 13px; background: rgba(14,22,41,.95); color: var(--text); font: inherit; font-size: 12px; font-weight: 650; box-shadow: 0 5px 18px #0004; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    button:active { transform: scale(.98); }
+    button.primary { background: linear-gradient(135deg, #275d92, #543e83); border-color: rgba(147,190,255,.4); }
+    button:disabled { opacity: .48; cursor: default; }
+    .status {
+      position: absolute; z-index: 500; top: calc(max(10px, env(safe-area-inset-top)) + 88px); left: 12px;
+      max-width: min(74vw, 330px); padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px;
+      color: #d3def0; background: rgba(10,16,30,.82); backdrop-filter: blur(12px); font-size: 10px; line-height: 1.35;
+    }
+    .status strong { color: var(--green); font-weight: 700; }
+    .bottom-panel {
+      position: absolute; z-index: 500; left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom));
+      padding: 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); backdrop-filter: blur(16px);
+      box-shadow: 0 12px 36px #0008;
+    }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .stat { min-width: 0; padding: 8px 9px; border: 1px solid rgba(150,177,220,.12); border-radius: 12px; background: rgba(255,255,255,.035); }
+    .stat-label { color: var(--muted); font-size: 9px; letter-spacing: .08em; text-transform: uppercase; }
+    .stat-value { margin-top: 4px; font-size: 15px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .toolbar { display: flex; gap: 8px; margin-top: 9px; }
+    .toolbar button { flex: 1; padding: 10px 8px; font-size: 11px; }
+    .hint { margin: 9px 2px 0; color: var(--muted); font-size: 10px; line-height: 1.4; }
+    .sheet-backdrop { display: none; position: absolute; z-index: 700; inset: 0; background: #02061188; }
+    .sheet-backdrop.open { display: block; }
+    .object-sheet {
+      position: absolute; z-index: 710; left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom));
+      display: none; padding: 16px; border: 1px solid rgba(151,184,235,.28); border-radius: 20px;
+      background: linear-gradient(160deg, rgba(20,32,58,.98), rgba(10,16,31,.98)); box-shadow: 0 18px 50px #000b;
+    }
+    .object-sheet.open { display: block; }
+    .sheet-kicker { color: var(--blue); font-size: 10px; letter-spacing: .15em; text-transform: uppercase; }
+    .sheet-title { margin: 7px 0 5px; font-size: 21px; font-weight: 800; }
+    .sheet-description { color: #c1cde0; font-size: 13px; line-height: 1.5; }
+    .sheet-meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; color: var(--muted); font-size: 11px; }
+    .sheet-actions { display: flex; gap: 8px; margin-top: 14px; }
+    .sheet-actions button { flex: 1; }
+    .close-x { float: right; padding: 7px 10px; box-shadow: none; }
+    .node-icon { background: transparent; border: 0; }
+    .node-core {
+      width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%;
+      border: 1px solid rgba(210,230,255,.8); color: #fff; font-size: 17px; font-weight: 800;
+      background: radial-gradient(circle at 35% 30%, #a8d7ff, #3975bc 48%, #182e5d 78%);
+      box-shadow: 0 0 0 5px rgba(100,166,255,.13), 0 0 22px rgba(88,157,255,.75);
+    }
+    .node-core.trace { background: radial-gradient(circle at 35% 30%, #e1c4ff, #895ac0 52%, #392451 80%); box-shadow: 0 0 0 5px rgba(186,140,255,.13), 0 0 22px rgba(186,140,255,.7); }
+    .node-core.rift { background: radial-gradient(circle at 35% 30%, #ffd4b3, #bd674e 52%, #542d40 80%); box-shadow: 0 0 0 5px rgba(255,154,120,.13), 0 0 22px rgba(255,140,110,.65); }
+    .node-core.found { filter: grayscale(.8); opacity: .62; box-shadow: 0 0 0 4px rgba(190,205,225,.09); }
+    .player-dot { width: 18px; height: 18px; border: 3px solid white; border-radius: 50%; background: #4b9fff; box-shadow: 0 0 0 8px #4b9fff33, 0 0 22px #4b9fff; }
+    .legend { position: absolute; z-index: 450; right: 12px; bottom: 184px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px; background: rgba(10,16,30,.82); color: #d7e3f5; font-size: 10px; line-height: 1.7; pointer-events: none; }
+    .legend span { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
+    .toast { position: absolute; z-index: 900; top: 50%; left: 50%; transform: translate(-50%,-50%); display: none; max-width: 84vw; padding: 12px 15px; border: 1px solid var(--line); border-radius: 13px; background: #101b31f2; color: white; text-align: center; font-size: 12px; box-shadow: 0 12px 35px #0009; }
+    .toast.show { display: block; }
+    .footer-note { margin-top: 7px; text-align: center; color: #8090aa; font-size: 9px; }
+    @media (min-width: 700px) { .maplibregl-ctrl-bottom-right { bottom: 110px; } .bottom-panel { left: 18px; right: auto; width: 360px; bottom: 18px; } .legend { bottom: 22px; right: 18px; } .object-sheet { left: 50%; right: auto; width: min(430px, calc(100% - 24px)); transform: translateX(-50%); bottom: 18px; } }
+  </style>
+</head>
+<body>
+  <div id="map" aria-label="Игровая карта"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-title">ПРОБУЖДЕНИЕ</div>
+      <div class="brand-sub">ТЕХНИЧЕСКИЙ ПРОТОТИП · 0.1 · 3D</div>
+    </div>
+    <div class="top-actions">
+      <button class="primary" id="locateBtn">◎ Моё местоположение</button>
+      <button id="demoBtn">Тестовая позиция</button>
+    </div>
+  </header>
+
+  <div class="status" id="status"><strong>Демо-режим</strong><br>Карта загружена. Определите GPS или включите тестовую позицию.</div>
+
+  <div class="legend">
+    <div><span style="background:#69b8ff"></span>Магический узел</div>
+    <div><span style="background:#bd91ff"></span>След</div>
+    <div><span style="background:#ff9b78"></span>Разлом</div>
+  </div>
+
+  <section class="bottom-panel" id="mainPanel">
+    <div class="stats">
+      <div class="stat"><div class="stat-label">Уровень</div><div class="stat-value" id="levelValue">1</div></div>
+      <div class="stat"><div class="stat-label">Опыт</div><div class="stat-value" id="xpValue">0 / 100</div></div>
+      <div class="stat"><div class="stat-label">Найдено</div><div class="stat-value" id="foundValue">0</div></div>
+    </div>
+    <div class="toolbar">
+      <button class="primary" id="magicBtn">◉ Магическое зрение: ВКЛ</button>
+      <button id="resetBtn">Сбросить тест</button>
+    </div>
+    <div class="hint" id="mainHint">Нажмите на светящийся объект на карте. Для исследования нужно находиться рядом с ним.</div>
+    <div class="footer-note">Прототип хранит прогресс только на этом устройстве · Серверной синхронизации пока нет</div>
+    <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
+  </section>
+
+  <div class="sheet-backdrop" id="backdrop"></div>
+  <section class="object-sheet" id="objectSheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <button class="close-x" id="closeSheet">Закрыть ✕</button>
+    <div class="sheet-kicker" id="sheetKicker">Объект скрытого мира</div>
+    <h2 class="sheet-title" id="sheetTitle">Магический узел</h2>
+    <div class="sheet-description" id="sheetDescription"></div>
+    <div class="sheet-meta"><span id="sheetDistance">Расстояние: —</span><span id="sheetState">Не исследован</span></div>
+    <div class="sheet-actions">
+      <button class="primary" id="exploreBtn">Исследовать</button>
+      <button id="closeSheet2">Назад к карте</button>
+    </div>
+  </section>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script>
+    (() => {
+      'use strict';
+      const STORAGE_KEY = 'probuzhdenie_proto_v01_save';
+      const DEFAULT_CENTER = [45.4642, 9.19]; // Milan demo center; replaced after GPS permission.
+      const INTERACTION_RADIUS = 60;
+      const SUPABASE_URL = 'https://iwvetkitaowpyprxoxxe.supabase.co';
+      const SUPABASE_KEY = 'sb_publishable_v_5AJDauG8FLnKj9IuGlKw_GCxBlrub';
+      const CARTO_KEY = 'cb1_5sxg_1_84ab0cb48b6b6c890d7ca3cc';
+      const STYLE_URL = `https://basemaps.cartocdn.com/gl/dark-matter-nolabels-gl-style/style.json?key=${CARTO_KEY}`;
+      const GLYPHS = { node: '✧', trace: '⌁', rift: '◇' };
+      const FALLBACK_OBJECTS = [
+        { id: 'node-01', title: 'Узел резонанса', type: 'node', glyph: '✧', north: 24, east: 18, description: 'Небольшое скопление энергии. Здесь можно почувствовать слабую пульсацию скрытого слоя.', reward: 'Фрагмент резонанса' },
+        { id: 'trace-01', title: 'Магический след', type: 'trace', glyph: '⌁', north: 105, east: -45, description: 'На этом месте недавно применяли магию. След ещё не успел рассеяться.', reward: 'Эхо следа' },
+        { id: 'rift-01', title: 'Малый разлом', type: 'rift', glyph: '◇', north: -115, east: 75, description: 'Тонкий слой здесь нестабилен. Разлом безопасен для первичного исследования.', reward: 'Осколок разлома' },
+        { id: 'node-02', title: 'Забытый источник', type: 'node', glyph: '✧', north: 260, east: 190, description: 'Старый источник энергии. Он слабый, но его можно обнаружить без специальной подготовки.', reward: 'Фрагмент резонанса' }
+      ];
+      let OBJECTS = FALLBACK_OBJECTS;
+
+      const toLngLat = (latlng) => [latlng[1], latlng[0]];
+      const map = new maplibregl.Map({
+        container: 'map',
+        style: STYLE_URL,
+        center: toLngLat(DEFAULT_CENTER),
+        zoom: 17,
+        pitch: 60,
+        bearing: 0,
+        maxPitch: 70,
+        attributionControl: false,
+        // Ключ CARTO нужен на каждом адресе basemaps.cartocdn.com (стиль, плитки, шрифты, значки)
+        transformRequest: (url) => {
+          if (/cartocdn\.com/.test(url) && !/[?&]key=/.test(url)) {
+            return { url: url + (url.includes('?') ? '&' : '?') + 'key=' + CARTO_KEY };
+          }
+        }
+      });
+      map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+
+      let styleLoaded = false;
+      let pendingAccuracy = null;
+      const EMPTY_FC = { type: 'FeatureCollection', features: [] };
+
+      function refreshMapSize() { map.resize(); }
+
+      function distanceM(lat1, lon1, lat2, lon2) {
+        const R = 6371000, rad = Math.PI / 180;
+        const dLat = (lat2 - lat1) * rad, dLon = (lon2 - lon1) * rad;
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
+        return 2 * R * Math.asin(Math.sqrt(a));
+      }
+      function circleGeoJSON(lat, lon, radius) {
+        const pts = [];
+        for (let i = 0; i <= 64; i++) {
+          const a = (i / 64) * 2 * Math.PI;
+          pts.push([lon + (radius * Math.sin(a)) / (111320 * Math.cos(lat * Math.PI / 180)), lat + (radius * Math.cos(a)) / 111320]);
+        }
+        return { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [pts] } }] };
+      }
+      function setAccuracy(lat, lon, radius) {
+        const data = circleGeoJSON(lat, lon, radius);
+        const src = map.getSource('accuracy');
+        if (src) src.setData(data); else pendingAccuracy = data;
+      }
+      // Объёмные дома: используем слой зданий из самого стиля, если он есть. Если нет, просто ничего не добавится.
+      function add3DBuildings() {
+        try {
+          const layers = map.getStyle().layers || [];
+          const bl = layers.find((l) => l['source-layer'] && /building/i.test(l['source-layer']));
+          if (!bl) return;
+          map.addLayer({
+            id: 'buildings-3d', type: 'fill-extrusion', source: bl.source, 'source-layer': bl['source-layer'], minzoom: 14,
+            paint: {
+              'fill-extrusion-color': '#3a3f6b',
+              'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 12],
+              'fill-extrusion-opacity': 0.85
+            }
+          });
+        } catch (e) { console.warn('3D-здания не добавились', e); }
+      }
+      map.on('load', () => {
+        styleLoaded = true;
+        map.addSource('accuracy', { type: 'geojson', data: pendingAccuracy || EMPTY_FC });
+        map.addLayer({ id: 'accuracy-fill', type: 'fill', source: 'accuracy', paint: { 'fill-color': '#67adff', 'fill-opacity': 0.08 } });
+        map.addLayer({ id: 'accuracy-line', type: 'line', source: 'accuracy', paint: { 'line-color': '#67adff', 'line-opacity': 0.45, 'line-width': 1 } });
+        add3DBuildings();
+      });
+      map.on('error', (e) => {
+        console.warn('map error', e && e.error);
+        if (!styleLoaded) setStatus('<strong>Карта не загрузилась</strong><br>Проверьте интернет и ключ CARTO, затем обновите страницу.');
+      });
+
+      const $ = (id) => document.getElementById(id);
+      let save = loadSave();
+      let playerPosition = null;
+      let playerMarker = null;
+      let accuracyCircle = null;
+      let selectedObject = null;
+      let watchId = null;
+      let objectsInitializedAt = null;
+      let objectAnchorIsDemo = true;
+      let magicVisible = true;
+      map.getContainer().classList.add('magic');
+      let demoMode = false;
+      const objectLayers = new Map();
+
+      function loadSave() {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          return { xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0 };
+        } catch (_) { return { xp: 0, found: [], items: 0 }; }
+      }
+      function persist() { localStorage.setItem(STORAGE_KEY, JSON.stringify(save)); renderStats(); }
+      function renderStats() {
+        const level = Math.floor(save.xp / 100) + 1;
+        $('levelValue').textContent = String(level);
+        $('xpValue').textContent = `${save.xp % 100} / 100`;
+        $('foundValue').textContent = String(save.found.length);
+      }
+      function setStatus(html) { $('status').innerHTML = html; }
+      function toast(message) {
+        const el = $('toast'); el.textContent = message; el.classList.add('show');
+        window.clearTimeout(toast.timer); toast.timer = window.setTimeout(() => el.classList.remove('show'), 2600);
+      }
+      function offsetPoint(origin, north, east) {
+        const lat = origin[0] + north / 111320;
+        const lon = origin[1] + east / (111320 * Math.cos(origin[0] * Math.PI / 180));
+        return [lat, lon];
+      }
+      function getObjectDistance(obj) {
+        if (!playerPosition) return null;
+        return distanceM(playerPosition.lat, playerPosition.lon, obj.latlng[0], obj.latlng[1]);
+      }
+      function formatDistance(m) { return m < 1000 ? `${Math.round(m)} м` : `${(m / 1000).toFixed(1)} км`; }
+
+      function setMarkerLook(marker, obj, isFound) {
+        marker.getElement().innerHTML = `<div class="node-core ${obj.type} ${isFound ? 'found' : ''}">${isFound ? '✓' : (obj.glyph || GLYPHS[obj.type] || '✧')}</div>`;
+      }
+
+      function createObjectMarkers(origin) {
+        objectsInitializedAt = origin.slice();
+        OBJECTS.forEach((obj) => {
+          obj.latlng = (typeof obj.lat === 'number') ? [obj.lat, obj.lon] : offsetPoint(origin, obj.north, obj.east);
+          const isFound = save.found.includes(obj.id);
+          let marker = objectLayers.get(obj.id);
+          if (marker) {
+            marker.setLngLat(toLngLat(obj.latlng));
+          } else {
+            const el = document.createElement('div');
+            el.className = 'node-icon';
+            el.style.cssText = 'width:36px;height:36px;cursor:pointer';
+            el.title = obj.title;
+            el.addEventListener('click', (ev) => { ev.stopPropagation(); openObject(obj); });
+            marker = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat(toLngLat(obj.latlng)).addTo(map);
+            objectLayers.set(obj.id, marker);
+          }
+          setMarkerLook(marker, obj, isFound);
+          marker.getElement().style.display = magicVisible ? '' : 'none';
+        });
+      }
+
+      function updatePlayerOnMap(coords, accuracy, pan) {
+        playerPosition = { lat: coords.latitude, lon: coords.longitude };
+        const lngLat = [coords.longitude, coords.latitude];
+        if (!playerMarker) {
+          const el = document.createElement('div');
+          el.className = 'player-dot';
+          el.title = 'Ваше местоположение';
+          playerMarker = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat(lngLat).addTo(map);
+        } else {
+          playerMarker.setLngLat(lngLat);
+        }
+        setAccuracy(coords.latitude, coords.longitude, Math.max(accuracy || 20, 10));
+        if (pan) map.easeTo({ center: lngLat, zoom: 17, duration: 800 });
+        refreshMapSize();
+        if (!objectsInitializedAt) createObjectMarkers([coords.latitude, coords.longitude]);
+        updateSelectedSheet();
+      }
+
+      function locatePlayer() {
+        if (!window.isSecureContext) {
+          setStatus('<strong>Нужен HTTPS</strong><br>Откройте игру через защищённую ссылку, иначе iPhone не предоставит GPS.');
+          toast('Для GPS нужна HTTPS-ссылка.'); return;
+        }
+        if (!navigator.geolocation) {
+          setStatus('<strong>GPS недоступен</strong><br>Этот браузер не предоставляет геолокацию.');
+          toast('Геолокация не поддерживается браузером.'); return;
+        }
+        $('locateBtn').disabled = true;
+        $('locateBtn').textContent = 'Определяем GPS…';
+        navigator.geolocation.getCurrentPosition((position) => {
+          demoMode = false;
+          const gpsAnchor = [position.coords.latitude, position.coords.longitude];
+          if (objectAnchorIsDemo) {
+            createObjectMarkers(gpsAnchor);
+            objectAnchorIsDemo = false;
+          }
+          updatePlayerOnMap(position.coords, position.coords.accuracy, true);
+          window.setTimeout(refreshMapSize, 250);
+          setStatus(`<strong>GPS определён</strong><br>Точность около ${Math.round(position.coords.accuracy)} м. Ближайший объект: ${formatDistance(Math.min(...OBJECTS.map((o) => distanceM(playerPosition.lat, playerPosition.lon, o.latlng[0], o.latlng[1]))))}.`);
+          $('locateBtn').disabled = false; $('locateBtn').textContent = '◎ Обновить местоположение';
+          if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+          watchId = navigator.geolocation.watchPosition((p) => updatePlayerOnMap(p.coords, p.coords.accuracy, false), () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+        }, (error) => {
+          $('locateBtn').disabled = false; $('locateBtn').textContent = '◎ Повторить GPS';
+          const messages = {
+            1: 'Доступ к геопозиции запрещён. Разрешите Location для Safari в настройках iPhone.',
+            2: 'Не удалось определить координаты. Проверьте службы геолокации и повторите попытку.',
+            3: 'GPS не ответил вовремя. Попробуйте ещё раз на улице.'
+          };
+          setStatus(`<strong>Не удалось получить GPS</strong><br>${messages[error.code] || 'Неизвестная ошибка геолокации.'}`);
+          toast('GPS не определён. Можно проверить интерфейс в тестовом режиме.');
+        }, { enableHighAccuracy: true, maximumAge: 0, timeout: 25000 });
+      }
+
+      function enableDemoPosition() {
+        demoMode = true;
+        const point = { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1], accuracy: 10 };
+        updatePlayerOnMap(point, 10, true);
+        createObjectMarkers(DEFAULT_CENTER);
+        objectAnchorIsDemo = true;
+        setStatus('<strong>Тестовая позиция активна</strong><br>Это условная точка в центре Милана, не ваши реальные координаты. Для настоящего GPS нажмите верхнюю кнопку.');
+        toast('Включена тестовая позиция. GPS не используется.');
+      }
+
+      function openObject(obj) {
+        selectedObject = obj;
+        $('sheetKicker').textContent = obj.type === 'rift' ? 'Аномалия' : obj.type === 'trace' ? 'Магический след' : 'Магический узел';
+        $('sheetTitle').textContent = obj.title;
+        $('sheetDescription').textContent = obj.description;
+        $('backdrop').classList.add('open'); $('objectSheet').classList.add('open');
+        updateSelectedSheet();
+      }
+      function closeObject() {
+        $('backdrop').classList.remove('open'); $('objectSheet').classList.remove('open'); selectedObject = null;
+      }
+      function updateSelectedSheet() {
+        if (!selectedObject) return;
+        const distance = getObjectDistance(selectedObject);
+        const found = save.found.includes(selectedObject.id);
+        $('sheetDistance').textContent = distance === null ? 'Расстояние: GPS не определён' : `Расстояние: ${formatDistance(distance)}`;
+        $('sheetState').textContent = found ? 'Исследован' : 'Не исследован';
+        $('exploreBtn').disabled = found || distance === null || distance > INTERACTION_RADIUS;
+        $('exploreBtn').textContent = found ? 'Уже исследован' : distance === null ? 'Нужен GPS' : distance > INTERACTION_RADIUS ? `Подойдите ближе (${INTERACTION_RADIUS} м)` : 'Исследовать';
+      }
+      function exploreSelected() {
+        if (!selectedObject) return;
+        const distance = getObjectDistance(selectedObject);
+        if (distance === null || distance > INTERACTION_RADIUS) {
+          toast('Нужно подойти ближе к объекту.'); return;
+        }
+        if (save.found.includes(selectedObject.id)) return;
+        save.found.push(selectedObject.id); save.xp += 25; save.items += 1; persist();
+        const marker = objectLayers.get(selectedObject.id);
+        if (marker) setMarkerLook(marker, selectedObject, true);
+        $('sheetState').textContent = 'Исследован'; $('exploreBtn').disabled = true; $('exploreBtn').textContent = 'Уже исследован';
+        toast(`Объект исследован! +25 опыта · ${selectedObject.reward}`);
+        setStatus(`<strong>Объект исследован</strong><br>Получено +25 опыта и предмет «${selectedObject.reward}». Прогресс сохранён на устройстве.`);
+      }
+
+      async function loadObjects() {
+        try {
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/objects?select=*`, { headers: { apikey: SUPABASE_KEY } });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const rows = await res.json();
+          if (!Array.isArray(rows) || !rows.length) throw new Error('пустой ответ');
+          objectLayers.forEach((m) => m.remove());
+          objectLayers.clear();
+          OBJECTS = rows.map((r) => ({ id: r.id, type: r.type, title: r.title, description: r.description || '', reward: r.reward || 'Награда', lat: Number(r.lat), lon: Number(r.lon) }));
+          objectAnchorIsDemo = false;
+          createObjectMarkers(DEFAULT_CENTER);
+          setStatus(`<strong>Точки загружены из базы</strong><br>Объектов в мире: ${OBJECTS.length}. Они одинаковые на всех устройствах. Нажмите «Тестовая позиция» или определите GPS.`);
+        } catch (e) {
+          createObjectMarkers(DEFAULT_CENTER);
+          setStatus('<strong>База недоступна</strong><br>Показаны локальные тестовые объекты. Проверьте интернет и обновите страницу.');
+        }
+      }
+
+      $('locateBtn').addEventListener('click', locatePlayer);
+      $('demoBtn').addEventListener('click', enableDemoPosition);
+      $('magicBtn').addEventListener('click', () => {
+        magicVisible = !magicVisible;
+        map.getContainer().classList.toggle('magic', magicVisible);
+        $('magicBtn').textContent = `◉ Магическое зрение: ${magicVisible ? 'ВКЛ' : 'ВЫКЛ'}`;
+        objectLayers.forEach((marker) => { marker.getElement().style.display = magicVisible ? '' : 'none'; });
+        $('mainHint').textContent = magicVisible ? 'Нажмите на светящийся объект на карте. Для исследования нужно находиться рядом с ним.' : 'Магический слой скрыт. Включите его, чтобы снова увидеть объекты.';
+      });
+      $('resetBtn').addEventListener('click', () => {
+        if (!window.confirm('Сбросить весь тестовый прогресс на этом устройстве?')) return;
+        save = { xp: 0, found: [], items: 0 }; persist();
+        createObjectMarkers(objectsInitializedAt || DEFAULT_CENTER);
+        closeObject(); toast('Тестовый прогресс сброшен.');
+      });
+      $('exploreBtn').addEventListener('click', exploreSelected);
+      $('closeSheet').addEventListener('click', closeObject);
+      $('closeSheet2').addEventListener('click', closeObject);
+      $('backdrop').addEventListener('click', closeObject);
+      renderStats();
+      setStatus('<strong>Загружаем точки…</strong>');
+      loadObjects();
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(refreshMapSize, 180);
+      }, { passive: true });
+      window.addEventListener('orientationchange', () => window.setTimeout(refreshMapSize, 250), { passive: true });
+      window.addEventListener('pageshow', () => window.setTimeout(refreshMapSize, 100), { passive: true });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) window.setTimeout(refreshMapSize, 150);
+      });
+      window.addEventListener('load', () => window.setTimeout(refreshMapSize, 100));
+    })();
+  </script>
+</body>
+</html>
