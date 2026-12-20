@@ -30,7 +30,9 @@
     }
     .leaflet-container { background: #131d2b; font: inherit; }
     /* Не применяем фильтр к тайлам: он затемнял карту и делал цвета грязными. */
-    .leaflet-tile { filter: none; }
+    /* Обычный мир: карта светлее и нейтральная. Магическое зрение: темнее и сине-фиолетовая. */
+    .leaflet-tile-pane { filter: brightness(1.55) saturate(.85) contrast(1.05); transition: filter .6s ease; }
+    #map.magic .leaflet-tile-pane { filter: sepia(.9) hue-rotate(215deg) saturate(2.1) brightness(.85) contrast(1.1); }
     .leaflet-control-attribution { font-size: 9px !important; background: rgba(8,13,25,.75) !important; color: #b7c4d9 !important; }
     .leaflet-control-attribution a { color: #9ccaff !important; }
     .topbar {
@@ -168,12 +170,13 @@
 
       const map = L.map('map', { zoomControl: false, tap: true }).setView(DEFAULT_CENTER, 17);
       L.control.zoom({ position: 'bottomright' }).addTo(map);
-      const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      const tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png', {
+        subdomains: 'abcd',
         maxZoom: 19,
         keepBuffer: 2,
         updateWhenIdle: true,
         updateWhenZooming: false,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'
       }).addTo(map);
 
       // На мобильном Safari размеры viewport могут меняться после GPS,
@@ -200,6 +203,7 @@
       let objectsInitializedAt = null;
       let objectAnchorIsDemo = true;
       let magicVisible = true;
+      map.getContainer().classList.add('magic');
       let demoMode = false;
       const objectLayers = new Map();
 
@@ -371,6 +375,7 @@
       $('demoBtn').addEventListener('click', enableDemoPosition);
       $('magicBtn').addEventListener('click', () => {
         magicVisible = !magicVisible;
+        map.getContainer().classList.toggle('magic', magicVisible);
         $('magicBtn').textContent = `◉ Магическое зрение: ${magicVisible ? 'ВКЛ' : 'ВЫКЛ'}`;
         objectLayers.forEach((marker) => { if (magicVisible) marker.addTo(map); else map.removeLayer(marker); });
         $('mainHint').textContent = magicVisible ? 'Нажмите на светящийся объект на карте. Для исследования нужно находиться рядом с ним.' : 'Магический слой скрыт. Включите его, чтобы снова увидеть объекты.';
