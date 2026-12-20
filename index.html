@@ -170,8 +170,7 @@
 
       const map = L.map('map', { zoomControl: false, tap: true }).setView(DEFAULT_CENTER, 17);
       L.control.zoom({ position: 'bottomright' }).addTo(map);
-      const tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png', {
-        subdomains: 'abcd',
+      const tiles = L.tileLayer('https://basemaps.cartocdn.com/rastertiles/dark_nolabels/{z}/{x}/{y}{r}.png?key=cb1_5sxg_1_84ab0cb48b6b6c890d7ca3cc', {
         maxZoom: 19,
         keepBuffer: 2,
         updateWhenIdle: true,
