@@ -155,12 +155,16 @@
       const STORAGE_KEY = 'probuzhdenie_proto_v01_save';
       const DEFAULT_CENTER = [45.4642, 9.19]; // Milan demo center; replaced after GPS permission.
       const INTERACTION_RADIUS = 60;
-      const OBJECTS = [
+      const SUPABASE_URL = 'https://iwvetkitaowpyprxoxxe.supabase.co';
+      const SUPABASE_KEY = 'sb_publishable_v_5AJDauG8FLnKj9IuGlKw_GCxBlrub';
+      const GLYPHS = { node: '✧', trace: '⌁', rift: '◇' };
+      const FALLBACK_OBJECTS = [
         { id: 'node-01', title: 'Узел резонанса', type: 'node', glyph: '✧', north: 24, east: 18, description: 'Небольшое скопление энергии. Здесь можно почувствовать слабую пульсацию скрытого слоя.', reward: 'Фрагмент резонанса' },
         { id: 'trace-01', title: 'Магический след', type: 'trace', glyph: '⌁', north: 105, east: -45, description: 'На этом месте недавно применяли магию. След ещё не успел рассеяться.', reward: 'Эхо следа' },
         { id: 'rift-01', title: 'Малый разлом', type: 'rift', glyph: '◇', north: -115, east: 75, description: 'Тонкий слой здесь нестабилен. Разлом безопасен для первичного исследования.', reward: 'Осколок разлома' },
         { id: 'node-02', title: 'Забытый источник', type: 'node', glyph: '✧', north: 260, east: 190, description: 'Старый источник энергии. Он слабый, но его можно обнаружить без специальной подготовки.', reward: 'Фрагмент резонанса' }
       ];
+      let OBJECTS = FALLBACK_OBJECTS;
 
       const map = L.map('map', { zoomControl: false, tap: true }).setView(DEFAULT_CENTER, 17);
       L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -231,11 +235,11 @@
       function createObjectMarkers(origin) {
         objectsInitializedAt = origin.slice();
         OBJECTS.forEach((obj) => {
-          obj.latlng = offsetPoint(origin, obj.north, obj.east);
+          obj.latlng = (typeof obj.lat === 'number') ? [obj.lat, obj.lon] : offsetPoint(origin, obj.north, obj.east);
           const isFound = save.found.includes(obj.id);
           const icon = L.divIcon({
             className: 'node-icon',
-            html: `<div class="node-core ${obj.type} ${isFound ? 'found' : ''}">${isFound ? '✓' : obj.glyph}</div>`,
+            html: `<div class="node-core ${obj.type} ${isFound ? 'found' : ''}">${isFound ? '✓' : (obj.glyph || GLYPHS[obj.type] || '✧')}</div>`,
             iconSize: [36, 36], iconAnchor: [18, 18]
           });
           let marker = objectLayers.get(obj.id);
@@ -284,7 +288,7 @@
           }
           updatePlayerOnMap(position.coords, position.coords.accuracy, true);
           window.setTimeout(refreshMapSize, 250);
-          setStatus(`<strong>GPS определён</strong><br>Точность около ${Math.round(position.coords.accuracy)} м. Объекты размещены рядом с вами.`);
+          setStatus(`<strong>GPS определён</strong><br>Точность около ${Math.round(position.coords.accuracy)} м. Ближайший объект: ${formatDistance(Math.min(...OBJECTS.map((o) => map.distance(playerPosition, o.latlng))))}.`);
           $('locateBtn').disabled = false; $('locateBtn').textContent = '◎ Обновить местоположение';
           if (watchId !== null) navigator.geolocation.clearWatch(watchId);
           watchId = navigator.geolocation.watchPosition((p) => updatePlayerOnMap(p.coords, p.coords.accuracy, false), () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
@@ -345,6 +349,24 @@
         setStatus(`<strong>Объект исследован</strong><br>Получено +25 опыта и предмет «${selectedObject.reward}». Прогресс сохранён на устройстве.`);
       }
 
+      async function loadObjects() {
+        try {
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/objects?select=*`, { headers: { apikey: SUPABASE_KEY } });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const rows = await res.json();
+          if (!Array.isArray(rows) || !rows.length) throw new Error('пустой ответ');
+          objectLayers.forEach((m) => map.removeLayer(m));
+          objectLayers.clear();
+          OBJECTS = rows.map((r) => ({ id: r.id, type: r.type, title: r.title, description: r.description || '', reward: r.reward || 'Награда', lat: Number(r.lat), lon: Number(r.lon) }));
+          objectAnchorIsDemo = false;
+          createObjectMarkers(DEFAULT_CENTER);
+          setStatus(`<strong>Точки загружены из базы</strong><br>Объектов в мире: ${OBJECTS.length}. Они одинаковые на всех устройствах. Нажмите «Тестовая позиция» или определите GPS.`);
+        } catch (e) {
+          createObjectMarkers(DEFAULT_CENTER);
+          setStatus('<strong>База недоступна</strong><br>Показаны локальные тестовые объекты. Проверьте интернет и обновите страницу.');
+        }
+      }
+
       $('locateBtn').addEventListener('click', locatePlayer);
       $('demoBtn').addEventListener('click', enableDemoPosition);
       $('magicBtn').addEventListener('click', () => {
@@ -364,8 +386,8 @@
       $('closeSheet2').addEventListener('click', closeObject);
       $('backdrop').addEventListener('click', closeObject);
       renderStats();
-      createObjectMarkers(DEFAULT_CENTER);
-      setStatus('<strong>Демо-центр: Милан</strong><br>Нажмите «Тестовая позиция», чтобы проверить взаимодействия без GPS, или разрешите геолокацию.');
+      setStatus('<strong>Загружаем точки…</strong>');
+      loadObjects();
       let resizeTimer = null;
       window.addEventListener('resize', () => {
         window.clearTimeout(resizeTimer);
