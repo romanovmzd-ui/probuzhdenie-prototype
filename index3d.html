@@ -106,6 +106,9 @@
     .legend span { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
     .toast { position: absolute; z-index: 900; top: 50%; left: 50%; transform: translate(-50%,-50%); display: none; max-width: 84vw; padding: 12px 15px; border: 1px solid var(--line); border-radius: 13px; background: #101b31f2; color: white; text-align: center; font-size: 12px; box-shadow: 0 12px 35px #0009; }
     .toast.show { display: block; }
+    .auth-input { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(8,13,26,.9); color: var(--text); font: inherit; font-size: 16px; }
+    .auth-msg { min-height: 16px; margin: 0 0 4px; color: #ffb4a8; font-size: 11px; line-height: 1.35; }
+    .auth-msg.ok { color: var(--green); }
     .footer-note { margin-top: 7px; text-align: center; color: #8090aa; font-size: 9px; }
     @media (min-width: 700px) { .maplibregl-ctrl-bottom-right { bottom: 110px; } .bottom-panel { left: 18px; right: auto; width: 360px; bottom: 18px; } .legend { bottom: 22px; right: 18px; } .object-sheet { left: 50%; right: auto; width: min(430px, calc(100% - 24px)); transform: translateX(-50%); bottom: 18px; } }
   </style>
@@ -121,6 +124,7 @@
     <div class="top-actions">
       <button class="primary" id="locateBtn">◎ Моё местоположение</button>
       <button id="demoBtn">Тестовая позиция</button>
+      <button id="accountBtn">👤 Войти</button>
     </div>
   </header>
 
@@ -146,7 +150,7 @@
       <button id="resetBtn">Сбросить тест</button>
     </div>
     <div class="hint" id="mainHint">Подойдите к звёздам ближе 50 м и нажмите «Собрать эмоции», чтобы пополнить ману. Нажмите на светящийся объект, чтобы исследовать его.</div>
-    <div class="footer-note">Прототип хранит прогресс только на этом устройстве · Серверной синхронизации пока нет</div>
+    <div class="footer-note" id="syncNote">Гость: прогресс хранится только на этом устройстве · войдите, чтобы сохранять на сервере</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
   </section>
 
@@ -162,9 +166,27 @@
       <button id="closeSheet2">Назад к карте</button>
     </div>
   </section>
+  <div class="sheet-backdrop" id="authBackdrop"></div>
+  <section class="object-sheet" id="authSheet" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <button class="close-x" id="authClose">Закрыть ✕</button>
+    <div class="sheet-kicker">Аккаунт</div>
+    <h2 class="sheet-title" id="authTitle">Вход в игру</h2>
+    <div id="authGuest">
+      <div class="sheet-description" style="margin-bottom:12px">Войдите, чтобы прогресс сохранялся на сервере и был одинаковым на всех ваших устройствах. Без входа игра работает как раньше.</div>
+      <input class="auth-input" id="authEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="Электронная почта">
+      <input class="auth-input" id="authPassword" type="password" autocomplete="current-password" placeholder="Пароль (минимум 6 символов)">
+      <div class="auth-msg" id="authMsg"></div>
+      <div class="sheet-actions"><button class="primary" id="authLogin">Войти</button><button id="authSignup">Создать аккаунт</button></div>
+    </div>
+    <div id="authUser" style="display:none">
+      <div class="sheet-description" id="authUserInfo"></div>
+      <div class="sheet-actions"><button id="authLogout">Выйти</button></div>
+    </div>
+  </section>
   <div class="toast" id="toast" role="status"></div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
   <script>
     (() => {
       'use strict';
@@ -539,15 +561,21 @@
       let magicVisible = true;
       map.getContainer().classList.add('magic');
       let demoMode = false;
+      let sb = null;            // клиент Supabase (если библиотека загрузилась)
+      let currentUser = null;   // вошедший игрок
+      let syncReady = false;    // true, когда прогресс с сервера уже загружен (до этого на сервер ничего не пишем)
+      let syncTimer = null;
       const objectLayers = new Map();
 
-      function loadSave() {
-        try {
-          const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-          return { xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0, mana: Math.min(MANA_MAX, Math.max(0, Number(parsed.mana) || 0)), emo: Array.isArray(parsed.emo) ? parsed.emo : [] };
-        } catch (_) { return { xp: 0, found: [], items: 0, mana: 0, emo: [] }; }
+      function normalizeSave(parsed) {
+        parsed = parsed || {};
+        return { xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0, mana: Math.min(MANA_MAX, Math.max(0, Number(parsed.mana) || 0)), emo: Array.isArray(parsed.emo) ? parsed.emo : [] };
       }
-      function persist() { localStorage.setItem(STORAGE_KEY, JSON.stringify(save)); renderStats(); }
+      function loadSave() {
+        try { return normalizeSave(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); }
+        catch (_) { return normalizeSave({}); }
+      }
+      function persist() { localStorage.setItem(STORAGE_KEY, JSON.stringify(save)); renderStats(); scheduleSync(); }
       function renderStats() {
         const level = Math.floor(save.xp / 100) + 1;
         $('levelValue').textContent = String(level);
@@ -719,6 +747,123 @@
         }
       }
 
+      // ---------- Аккаунт и сохранение прогресса ----------
+      function setAuthMsg(text, ok) { const el = $('authMsg'); el.textContent = text || ''; el.className = 'auth-msg' + (ok ? ' ok' : ''); }
+      function authError(message) {
+        const m = String(message || '');
+        if (/invalid login/i.test(m)) return 'Неверная почта или пароль.';
+        if (/already registered/i.test(m)) return 'Эта почта уже зарегистрирована. Нажмите «Войти».';
+        if (/at least 6/i.test(m)) return 'Пароль слишком короткий: минимум 6 символов.';
+        if (/rate limit|too many/i.test(m)) return 'Слишком много попыток. Подождите немного и повторите.';
+        if (/not confirmed/i.test(m)) return 'Почта ещё не подтверждена. Откройте письмо и нажмите ссылку.';
+        if (/valid email|invalid.*email/i.test(m)) return 'Проверьте адрес почты: он выглядит неверно.';
+        return 'Ошибка: ' + m;
+      }
+      function renderAccount() {
+        const name = currentUser ? String(currentUser.email || 'игрок').split('@')[0].slice(0, 14) : '';
+        $('accountBtn').textContent = currentUser ? '👤 ' + name : '👤 Войти';
+        $('authGuest').style.display = currentUser ? 'none' : '';
+        $('authUser').style.display = currentUser ? '' : 'none';
+        $('authTitle').textContent = currentUser ? 'Ваш аккаунт' : 'Вход в игру';
+        if (currentUser) $('authUserInfo').textContent = `Вы вошли как ${currentUser.email}. Прогресс сохраняется на сервере и одинаков на всех ваших устройствах. При выходе он останется в аккаунте, а на этом устройстве очистится.`;
+        $('syncNote').textContent = currentUser ? `Аккаунт: ${currentUser.email} · прогресс сохраняется на сервере` : 'Гость: прогресс хранится только на этом устройстве · войдите, чтобы сохранять на сервере';
+      }
+      function openAuth() { renderAccount(); setAuthMsg(''); $('authBackdrop').classList.add('open'); $('authSheet').classList.add('open'); }
+      function closeAuth() { $('authBackdrop').classList.remove('open'); $('authSheet').classList.remove('open'); }
+
+      function scheduleSync() {
+        if (!sb || !currentUser || !syncReady) return;
+        window.clearTimeout(syncTimer);
+        syncTimer = window.setTimeout(pushProgress, 1500);
+      }
+      async function pushProgress() {
+        if (!sb || !currentUser) return;
+        window.clearTimeout(syncTimer);
+        syncTimer = null;
+        const { error } = await sb.from('player_progress').upsert({ user_id: currentUser.id, progress: save, updated_at: new Date().toISOString() });
+        if (error) { console.warn('Сохранение не удалось', error); $('syncNote').textContent = 'Не удалось сохранить на сервере: ' + error.message; }
+        else $('syncNote').textContent = `Аккаунт: ${currentUser.email} · сохранено на сервере`;
+      }
+      function resetLocalProgressView() {
+        refreshStars(true);
+        if (objectsInitializedAt) createObjectMarkers(objectsInitializedAt);
+      }
+      async function pullProgress() {
+        const { data, error } = await sb.from('player_progress').select('progress').eq('user_id', currentUser.id).maybeSingle();
+        if (error) {
+          toast('Не удалось загрузить прогресс: ' + error.message);
+          $('syncNote').textContent = 'Не удалось загрузить прогресс с сервера. Сохранение отключено, чтобы не затереть его.';
+          return;
+        }
+        if (data && data.progress && typeof data.progress === 'object' && Object.keys(data.progress).length) {
+          save = normalizeSave(data.progress);
+          emoSet = new Set(save.emo);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
+          renderStats();
+          resetLocalProgressView();
+          syncReady = true;
+          toast('Прогресс аккаунта загружен.');
+        } else {
+          // у аккаунта ещё нет прогресса: сохраняем на сервер то, что есть на этом устройстве
+          syncReady = true;
+          await pushProgress();
+          toast('Прогресс этого устройства сохранён в аккаунте.');
+        }
+      }
+      async function onSignedIn(user) {
+        currentUser = user;
+        syncReady = false;
+        renderAccount();
+        await pullProgress();
+      }
+      async function doAuth(kind) {
+        if (!sb) { setAuthMsg('Вход сейчас недоступен: не загрузилась библиотека. Обновите страницу.'); return; }
+        const email = $('authEmail').value.trim(), password = $('authPassword').value;
+        if (!email || password.length < 6) { setAuthMsg('Введите почту и пароль (минимум 6 символов).'); return; }
+        setAuthMsg('Подождите…', true);
+        $('authLogin').disabled = true; $('authSignup').disabled = true;
+        try {
+          const res = kind === 'signup' ? await sb.auth.signUp({ email, password }) : await sb.auth.signInWithPassword({ email, password });
+          if (res.error) { setAuthMsg(authError(res.error.message)); return; }
+          if (!res.data.session) { setAuthMsg('Аккаунт создан. Откройте письмо, подтвердите почту, потом нажмите «Войти».', true); return; }
+          $('authPassword').value = '';
+          closeAuth();
+          await onSignedIn(res.data.session.user);
+        } catch (e) {
+          setAuthMsg('Нет связи с сервером. Проверьте интернет.');
+        } finally {
+          $('authLogin').disabled = false; $('authSignup').disabled = false;
+        }
+      }
+      async function doLogout() {
+        if (syncTimer) await pushProgress();
+        try { await sb.auth.signOut(); } catch (_) {}
+        currentUser = null;
+        syncReady = false;
+        save = normalizeSave({});
+        emoSet = new Set();
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
+        renderStats();
+        resetLocalProgressView();
+        renderAccount();
+        closeAuth();
+        toast('Вы вышли. Прогресс остался в аккаунте.');
+      }
+      if (window.supabase && window.supabase.createClient) {
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        sb.auth.getSession().then((res) => { if (res && res.data && res.data.session) onSignedIn(res.data.session.user); });
+        sb.auth.onAuthStateChange((event) => {
+          if (event === 'SIGNED_OUT' && currentUser) window.setTimeout(() => { currentUser = null; syncReady = false; renderAccount(); }, 0);
+        });
+      }
+      $('accountBtn').addEventListener('click', () => { if (!sb) { toast('Вход сейчас недоступен. Обновите страницу.'); return; } openAuth(); });
+      $('authClose').addEventListener('click', closeAuth);
+      $('authBackdrop').addEventListener('click', closeAuth);
+      $('authLogin').addEventListener('click', () => doAuth('login'));
+      $('authSignup').addEventListener('click', () => doAuth('signup'));
+      $('authPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth('login'); });
+      $('authLogout').addEventListener('click', doLogout);
+
       $('locateBtn').addEventListener('click', locatePlayer);
       $('demoBtn').addEventListener('click', enableDemoPosition);
       $('magicBtn').addEventListener('click', () => {
@@ -731,7 +876,7 @@
         $('mainHint').textContent = magicVisible ? 'Подойдите к звёздам ближе 50 м и нажмите «Собрать эмоции», чтобы пополнить ману. Нажмите на светящийся объект, чтобы исследовать его.' : 'Магический слой скрыт: звёзды и объекты не видны, и собирать их нельзя.';
       });
       $('resetBtn').addEventListener('click', () => {
-        if (!window.confirm('Сбросить весь тестовый прогресс на этом устройстве?')) return;
+        if (!window.confirm(currentUser ? 'Сбросить весь прогресс аккаунта? Он будет удалён и на сервере.' : 'Сбросить весь тестовый прогресс на этом устройстве?')) return;
         save = { xp: 0, found: [], items: 0, mana: 0, emo: [] }; emoSet = new Set(); persist(); refreshStars(true);
         createObjectMarkers(objectsInitializedAt || DEFAULT_CENTER);
         closeObject(); toast('Тестовый прогресс сброшен.');
@@ -742,6 +887,7 @@
       $('closeSheet2').addEventListener('click', closeObject);
       $('backdrop').addEventListener('click', closeObject);
       renderStats();
+      renderAccount();
       setStatus('<strong>Загружаем точки…</strong>');
       loadObjects();
       let resizeTimer = null;
@@ -752,6 +898,7 @@
       window.addEventListener('orientationchange', () => window.setTimeout(refreshMapSize, 250), { passive: true });
       window.addEventListener('pageshow', () => window.setTimeout(refreshMapSize, 100), { passive: true });
       document.addEventListener('visibilitychange', () => {
+        if (document.hidden && syncTimer) pushProgress();
         if (!document.hidden) window.setTimeout(refreshMapSize, 150);
       });
       window.addEventListener('load', () => window.setTimeout(refreshMapSize, 100));
