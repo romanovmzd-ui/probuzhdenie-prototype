@@ -109,9 +109,15 @@
     .auth-input { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(8,13,26,.9); color: var(--text); font: inherit; font-size: 16px; }
     .auth-msg { min-height: 16px; margin: 0 0 4px; color: #ffb4a8; font-size: 11px; line-height: 1.35; }
     .auth-msg.ok { color: var(--green); }
-    .kick-overlay { display: none; position: fixed; inset: 0; z-index: 690; align-items: center; justify-content: center; padding: 18px; background: rgba(2,6,17,.96); }
-    .kick-overlay.open { display: flex; }
-    .kick-card { width: min(420px, 100%); padding: 18px; border: 1px solid rgba(151,184,235,.28); border-radius: 20px; background: linear-gradient(160deg, rgba(20,32,58,.98), rgba(10,16,31,.98)); box-shadow: 0 18px 50px #000b; }
+    .welcome { position: fixed; inset: 0; z-index: 800; display: none; align-items: center; justify-content: center; padding: 18px; overflow-y: auto; background: radial-gradient(circle at 50% 28%, #1b2a55 0%, #070c1b 68%); }
+    .welcome.open { display: flex; }
+    .welcome-card { width: min(380px, 100%); }
+    .welcome h1 { margin: 0 0 4px; text-align: center; font-size: 26px; letter-spacing: .16em; text-transform: uppercase; }
+    .welcome-sub { margin-bottom: 22px; text-align: center; color: var(--muted); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+    .welcome-notice { display: none; margin-bottom: 14px; padding: 11px 13px; border: 1px solid rgba(255,196,120,.4); border-radius: 14px; background: rgba(255,170,80,.08); color: #ffd9a8; font-size: 12px; line-height: 1.45; }
+    .welcome-buttons { display: flex; gap: 8px; }
+    .welcome-buttons button { flex: 1; }
+    .welcome-build { margin-top: 18px; text-align: center; color: var(--muted); font-size: 10px; letter-spacing: .04em; }
     .footer-note { margin-top: 7px; text-align: center; color: #8090aa; font-size: 9px; }
     @media (min-width: 700px) { .maplibregl-ctrl-bottom-right { bottom: 110px; } .bottom-panel { left: 18px; right: auto; width: 360px; bottom: 18px; } .legend { bottom: 22px; right: 18px; } .object-sheet { left: 50%; right: auto; width: min(430px, calc(100% - 24px)); transform: translateX(-50%); bottom: 18px; } }
   </style>
@@ -154,7 +160,7 @@
     </div>
     <div class="hint" id="mainHint">Подойдите к звёздам ближе 50 м и нажмите «Собрать эмоции», чтобы пополнить ману. Нажмите на светящийся объект, чтобы исследовать его.</div>
     <div class="footer-note" id="guardNote"></div>
-    <div class="footer-note" id="syncNote">Гость: прогресс хранится только на этом устройстве · войдите, чтобы сохранять на сервере</div>
+    <div class="footer-note" id="syncNote">Не выполнен вход</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
   </section>
 
@@ -170,31 +176,28 @@
       <button id="closeSheet2">Назад к карте</button>
     </div>
   </section>
+  <div class="welcome open" id="welcome">
+    <div class="welcome-card">
+      <h1>Пробуждение</h1>
+      <div class="welcome-sub">Войдите в аккаунт, чтобы играть</div>
+      <div class="welcome-notice" id="welcomeNotice"></div>
+      <form id="authForm" autocomplete="on">
+        <input class="auth-input" id="authEmail" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="off" placeholder="Электронная почта">
+        <input class="auth-input" id="authPassword" name="password" type="password" autocomplete="current-password" placeholder="Пароль (минимум 6 символов)">
+        <div class="auth-msg" id="authMsg"></div>
+        <div class="welcome-buttons"><button class="primary" id="authLogin" type="submit">Войти</button><button id="authSignup" type="button">Создать аккаунт</button></div>
+      </form>
+      <div class="welcome-build" id="welcomeBuild"></div>
+    </div>
+  </div>
   <div class="sheet-backdrop" id="authBackdrop"></div>
   <section class="object-sheet" id="authSheet" role="dialog" aria-modal="true" aria-labelledby="authTitle">
     <button class="close-x" id="authClose">Закрыть ✕</button>
     <div class="sheet-kicker">Аккаунт</div>
-    <h2 class="sheet-title" id="authTitle">Вход в игру</h2>
-    <div id="authGuest">
-      <div class="sheet-description" style="margin-bottom:12px">Войдите, чтобы прогресс сохранялся на сервере и был одинаковым на всех ваших устройствах. Без входа игра работает как раньше.</div>
-      <input class="auth-input" id="authEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="Электронная почта">
-      <input class="auth-input" id="authPassword" type="password" autocomplete="current-password" placeholder="Пароль (минимум 6 символов)">
-      <div class="auth-msg" id="authMsg"></div>
-      <div class="sheet-actions"><button class="primary" id="authLogin">Войти</button><button id="authSignup">Создать аккаунт</button></div>
-    </div>
-    <div id="authUser" style="display:none">
-      <div class="sheet-description" id="authUserInfo"></div>
-      <div class="sheet-actions"><button id="authLogout">Выйти</button></div>
-    </div>
+    <h2 class="sheet-title" id="authTitle">Ваш аккаунт</h2>
+    <div class="sheet-description" id="authUserInfo"></div>
+    <div class="sheet-actions"><button id="authLogout">Выйти</button></div>
   </section>
-  <div class="kick-overlay" id="kickOverlay">
-    <div class="kick-card">
-      <div class="sheet-kicker">Сессия остановлена</div>
-      <h2 class="sheet-title">Вход выполнен на другом устройстве</h2>
-      <div class="sheet-description">В аккаунте можно играть только на одном устройстве. Эта сессия завершена, весь прогресс сохранён в аккаунте. Чтобы продолжить здесь, войдите снова (тогда другое устройство будет отключено).</div>
-      <div class="sheet-actions"><button class="primary" id="kickRelogin">Войти снова</button></div>
-    </div>
-  </div>
   <div class="toast" id="toast" role="status"></div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -765,7 +768,13 @@
         }
       }
 
-      // ---------- Аккаунт и сохранение прогресса ----------
+      // ---------- Вход, аккаунт и сохранение прогресса ----------
+      // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
+      // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
+      const BUILD = 'сборка 16';
+      const EMAIL_KEY = 'probuzhdenie_last_email';
+      let authFailMsg = '';
+
       function setAuthMsg(text, ok) { const el = $('authMsg'); el.textContent = text || ''; el.className = 'auth-msg' + (ok ? ' ok' : ''); }
       function authError(message) {
         const m = String(message || '');
@@ -777,17 +786,28 @@
         if (/valid email|invalid.*email/i.test(m)) return 'Проверьте адрес почты: он выглядит неверно.';
         return 'Ошибка: ' + m;
       }
+      function showWelcome(notice) {
+        $('welcomeNotice').textContent = notice || '';
+        $('welcomeNotice').style.display = notice ? 'block' : 'none';
+        $('authPassword').value = '';
+        setAuthMsg('');
+        try { const e = localStorage.getItem(EMAIL_KEY); if (e && !$('authEmail').value) $('authEmail').value = e; } catch (_) {}
+        $('welcome').classList.add('open');
+      }
+      function hideWelcome() { $('welcome').classList.remove('open'); }
+      function renderGuard() {
+        const el = $('guardNote');
+        if (!el) return;
+        el.textContent = !currentUser ? '' : (realtimeStatus === 'SUBSCRIBED' ? 'Защита сессии: мгновенная' : 'Защита сессии: проверка каждые 5 секунд') + ' · ' + BUILD;
+      }
       function renderAccount() {
         const name = currentUser ? String(currentUser.email || 'игрок').split('@')[0].slice(0, 14) : '';
-        $('accountBtn').textContent = currentUser ? '👤 ' + name : '👤 Войти';
-        $('authGuest').style.display = currentUser ? 'none' : '';
-        $('authUser').style.display = currentUser ? '' : 'none';
-        $('authTitle').textContent = currentUser ? 'Ваш аккаунт' : 'Вход в игру';
-        if (currentUser) $('authUserInfo').textContent = `Вы вошли как ${currentUser.email}. Прогресс сохраняется на сервере и одинаков на всех ваших устройствах. При выходе он останется в аккаунте, а на этом устройстве очистится.`;
-        $('syncNote').textContent = currentUser ? `Аккаунт: ${currentUser.email} · прогресс сохраняется на сервере` : 'Гость: прогресс хранится только на этом устройстве · войдите, чтобы сохранять на сервере';
+        $('accountBtn').textContent = currentUser ? '👤 ' + name : '👤 Аккаунт';
+        if (currentUser) $('authUserInfo').textContent = `Вы вошли как ${currentUser.email}. Прогресс сохраняется на сервере. Если войти в этот аккаунт на другом устройстве, эта сессия будет сразу отключена. При выходе прогресс остаётся в аккаунте, а на этом устройстве очищается.`;
+        $('syncNote').textContent = currentUser ? `Аккаунт: ${currentUser.email} · прогресс сохраняется на сервере` : 'Не выполнен вход';
         renderGuard();
       }
-      function openAuth() { renderAccount(); setAuthMsg(''); $('authBackdrop').classList.add('open'); $('authSheet').classList.add('open'); }
+      function openAuth() { renderAccount(); $('authBackdrop').classList.add('open'); $('authSheet').classList.add('open'); }
       function closeAuth() { $('authBackdrop').classList.remove('open'); $('authSheet').classList.remove('open'); }
 
       function scheduleSync() {
@@ -812,9 +832,8 @@
       async function pullProgress() {
         const { data, error } = await sb.from('player_progress').select('progress').eq('user_id', currentUser.id).maybeSingle();
         if (error) {
-          toast('Не удалось загрузить прогресс: ' + error.message);
-          $('syncNote').textContent = 'Не удалось загрузить прогресс с сервера. Сохранение отключено, чтобы не затереть его.';
-          return;
+          authFailMsg = 'Не удалось загрузить прогресс: ' + error.message;
+          return false;
         }
         if (data && data.progress && typeof data.progress === 'object' && Object.keys(data.progress).length) {
           save = normalizeSave(data.progress);
@@ -828,21 +847,18 @@
           // у аккаунта ещё нет прогресса: сохраняем на сервер то, что есть на этом устройстве
           syncReady = true;
           await pushProgress();
-          toast('Прогресс этого устройства сохранён в аккаунте.');
+          toast('Аккаунт создан, можно играть.');
         }
+        return true;
       }
-      function renderGuard() {
-        const el = $('guardNote');
-        if (!el) return;
-        el.textContent = !currentUser ? '' : (realtimeStatus === 'SUBSCRIBED' ? 'Защита сессии: мгновенная' : 'Защита сессии: проверка каждые 5 секунд (мгновенный канал не подключён)');
-      }
+
+      // ----- единственная сессия -----
       async function claimSession() {
         sessionClaimed = false;
         const { error } = await sb.from('player_sessions').upsert({ user_id: currentUser.id, device_id: deviceId, started_at: new Date().toISOString() });
         if (error) {
           console.warn('Не удалось занять сессию', error);
-          toast('Не удалось начать сессию: ' + error.message);
-          $('syncNote').textContent = 'Не удалось занять сессию: ' + error.message + '. Сохранение отключено.';
+          authFailMsg = 'Не удалось начать сессию: ' + error.message;
           return false;
         }
         sessionClaimed = true;
@@ -853,7 +869,7 @@
         realtimeStatus = '';
         if (sessionChannel) { try { sb.removeChannel(sessionChannel); } catch (_) {} sessionChannel = null; }
       }
-      // Мгновенный канал: устройство, которое заняло аккаунт, «кричит» об этом всем остальным.
+      // Мгновенный канал: устройство, занявшее аккаунт, «кричит» об этом остальным.
       // Услышав крик, другое устройство не верит на слово, а сверяется с базой и только потом выходит.
       function startSessionWatch() {
         stopSessionWatch();
@@ -868,7 +884,7 @@
             renderGuard();
             if (status === 'SUBSCRIBED') {
               if (!announced) { announced = true; try { ch.send({ type: 'broadcast', event: 'claimed', payload: { device: deviceId } }); } catch (_) {} }
-              else checkSession();   // канал переподключился: проверяем, не пропустили ли мы чужой вход
+              else checkSession();   // канал переподключился: проверяем, не пропустили ли чужой вход
             }
           });
         } catch (e) { console.warn('Мгновенный канал не включился, работает проверка по таймеру', e); }
@@ -880,16 +896,14 @@
         if (error || !data) return;
         if (data.device_id !== deviceId) kick();
       }
-      function kick() {
-        if (kicked || !currentUser) return;
-        kicked = true;
+      // Общий «конец сессии»: очищаем игру на этом устройстве и возвращаем приветственный экран
+      function endSession(notice) {
         window.clearTimeout(syncTimer);
         syncTimer = null;
         syncReady = false;
         sessionClaimed = false;
         stopSessionWatch();
         currentUser = null;
-        try { sb.auth.signOut({ scope: 'local' }); } catch (_) {}   // выходим только здесь, на другом устройстве сессия остаётся
         if (watchId !== null && navigator.geolocation) { try { navigator.geolocation.clearWatch(watchId); } catch (_) {} watchId = null; }
         save = normalizeSave({});
         emoSet = new Set();
@@ -899,17 +913,24 @@
         renderAccount();
         closeObject();
         closeAuth();
-        $('kickOverlay').classList.add('open');
+        showWelcome(notice);
+      }
+      function kick() {
+        if (kicked || !currentUser) return;
+        kicked = true;
+        try { sb.auth.signOut({ scope: 'local' }); } catch (_) {}   // выходим только здесь, на другом устройстве сессия остаётся
+        endSession('Вход выполнен на другом устройстве. Эта сессия остановлена, прогресс сохранён в аккаунте. Чтобы играть здесь, войдите снова: другое устройство будет отключено.');
       }
       async function onSignedIn(user) {
         kicked = false;
         sessionClaimed = false;
-        $('kickOverlay').classList.remove('open');
+        authFailMsg = '';
         currentUser = user;
         syncReady = false;
         renderAccount();
-        if (!(await claimSession())) return;
-        await pullProgress();
+        if (!(await claimSession())) return false;
+        if (!(await pullProgress())) return false;
+        return true;
       }
       async function doAuth(kind) {
         if (!sb) { setAuthMsg('Вход сейчас недоступен: не загрузилась библиотека. Обновите страницу.'); return; }
@@ -921,9 +942,20 @@
           const res = kind === 'signup' ? await sb.auth.signUp({ email, password }) : await sb.auth.signInWithPassword({ email, password });
           if (res.error) { setAuthMsg(authError(res.error.message)); return; }
           if (!res.data.session) { setAuthMsg('Аккаунт создан. Откройте письмо, подтвердите почту, потом нажмите «Войти».', true); return; }
+          try { localStorage.setItem(EMAIL_KEY, email); } catch (_) {}
+          setAuthMsg('Входим и загружаем прогресс…', true);
+          const ok = await onSignedIn(res.data.session.user);
+          if (!ok) {
+            try { await sb.auth.signOut({ scope: 'local' }); } catch (_) {}
+            stopSessionWatch();
+            currentUser = null; syncReady = false; sessionClaimed = false;
+            renderAccount();
+            setAuthMsg(authFailMsg || 'Не удалось войти. Попробуйте ещё раз.');
+            return;
+          }
           $('authPassword').value = '';
-          closeAuth();
-          await onSignedIn(res.data.session.user);
+          setAuthMsg('');
+          hideWelcome();
         } catch (e) {
           setAuthMsg('Нет связи с сервером. Проверьте интернет.');
         } finally {
@@ -932,35 +964,27 @@
       }
       async function doLogout() {
         if (syncTimer) await pushProgress();
-        stopSessionWatch();
         try { await sb.auth.signOut({ scope: 'local' }); } catch (_) {}
-        currentUser = null;
-        syncReady = false;
-        sessionClaimed = false;
-        save = normalizeSave({});
-        emoSet = new Set();
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
-        renderStats();
-        resetLocalProgressView();
-        renderAccount();
-        closeAuth();
-        toast('Вы вышли. Прогресс остался в аккаунте.');
+        endSession('Вы вышли из аккаунта. Прогресс сохранён.');
       }
+
+      $('welcomeBuild').textContent = 'Версия 0.3 · ' + BUILD;
+      showWelcome('');
       if (window.supabase && window.supabase.createClient) {
-        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-        sb.auth.getSession().then((res) => { if (res && res.data && res.data.session) onSignedIn(res.data.session.user); });
+        // persistSession: false — вход нигде не запоминается, каждая загрузка страницы требует логин и пароль
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false } });
         sb.auth.onAuthStateChange((event) => {
-          if (event === 'SIGNED_OUT' && currentUser) window.setTimeout(() => { currentUser = null; syncReady = false; renderAccount(); }, 0);
+          if (event === 'SIGNED_OUT' && currentUser) window.setTimeout(() => { if (currentUser) endSession('Сессия истекла. Войдите снова.'); }, 300);
         });
+      } else {
+        setAuthMsg('Не загрузилась библиотека входа. Проверьте интернет и обновите страницу.');
       }
-      $('accountBtn').addEventListener('click', () => { if (!sb) { toast('Вход сейчас недоступен. Обновите страницу.'); return; } openAuth(); });
+      $('accountBtn').addEventListener('click', () => { if (currentUser) openAuth(); });
       $('authClose').addEventListener('click', closeAuth);
       $('authBackdrop').addEventListener('click', closeAuth);
-      $('authLogin').addEventListener('click', () => doAuth('login'));
+      $('authForm').addEventListener('submit', (e) => { e.preventDefault(); doAuth('login'); });
       $('authSignup').addEventListener('click', () => doAuth('signup'));
-      $('authPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth('login'); });
       $('authLogout').addEventListener('click', doLogout);
-      $('kickRelogin').addEventListener('click', openAuth);
       window.setInterval(checkSession, 5000);
       window.addEventListener('focus', checkSession);
 
