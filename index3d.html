@@ -120,6 +120,8 @@
     .welcome-build { margin-top: 18px; text-align: center; color: var(--muted); font-size: 10px; letter-spacing: .04em; }
     .footer-note { margin-top: 7px; text-align: center; color: #8090aa; font-size: 9px; }
     @media (min-width: 700px) { .maplibregl-ctrl-bottom-right { bottom: 110px; } .bottom-panel { left: 18px; right: auto; width: 360px; bottom: 18px; } .legend { bottom: 22px; right: 18px; } .object-sheet { left: 50%; right: auto; width: min(430px, calc(100% - 24px)); transform: translateX(-50%); bottom: 18px; } }
+    .other-player { width: 20px; height: 20px; border-radius: 50%; background: #ff3347; border: 3px solid #fff; box-shadow: 0 0 12px #ff3347; z-index: 5; pointer-events: none; }
+    .other-label { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 2px 7px; border-radius: 6px; background: rgba(20,8,12,.9); color: #fff; font-size: 11px; }
   </style>
 </head>
 <body>
@@ -209,6 +211,8 @@
       const DEFAULT_CENTER = [45.4642, 9.19]; // Milan demo center; replaced after GPS permission.
       const INTERACTION_RADIUS = 60;
       const COLLECT_RADIUS = 50;     // радиус сбора эмоций, м
+      // Через сколько собранная звезда вернётся. Сейчас 2 минуты для проверки, потом: 2 * 60 * 60 * 1000 (2 часа)
+      const RESPAWN_MS = 2 * 60 * 1000;
       const MANA_MAX = 100;          // максимальная мана
       const STAR_CELL = 60;          // размер ячейки россыпи, м
       const ROAD_TILE = 0.01;        // размер «плитки» для загрузки дорог, градусы
@@ -475,6 +479,17 @@
         g.closePath(); g.fill();
         return g.getImageData(0, 0, size, size);
       }
+      // Возрождение: раз в 10 секунд возвращаем на карту звёзды, у которых вышло время
+      window.setInterval(() => {
+        let changed = false;
+        emoSet.forEach((time, id) => {
+          if (Date.now() - time >= RESPAWN_MS) { emoSet.delete(id); changed = true; }
+        });
+        if (!changed) return;
+        save.emo = Array.from(emoSet);
+        if (styleLoaded) refreshStars(true);
+        updateCollectButton();
+      }, 10000);
       // Сбор по кнопке: забираем звёзды в радиусе, пока в запасе есть место
       function nearbyStars() {
         if (!playerPosition) return [];
@@ -505,7 +520,7 @@
         if (room <= 0) { toast(`Мана полна: ${MANA_MAX} / ${MANA_MAX}`); return; }
         const take = nearbyStars().slice(0, room);
         if (!take.length) { toast('Рядом нет эмоций. Подойдите ближе к звёздам.'); return; }
-        take.forEach((o) => emoSet.add(o.p.id));
+        take.forEach((o) => emoSet.set(o.p.id, Date.now()));
         save.emo = Array.from(emoSet);
         save.mana += take.length;
         persist();
@@ -565,7 +580,7 @@
 
       const $ = (id) => document.getElementById(id);
       let save = loadSave();
-      let emoSet = new Set(save.emo);
+      let emoSet = new Map(save.emo);
       let playerPosition = null;
       let playerMarker = null;
       let accuracyCircle = null;
@@ -590,7 +605,7 @@
 
       function normalizeSave(parsed) {
         parsed = parsed || {};
-        return { xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0, mana: Math.min(MANA_MAX, Math.max(0, Number(parsed.mana) || 0)), emo: Array.isArray(parsed.emo) ? parsed.emo : [] };
+        return { xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0, mana: Math.min(MANA_MAX, Math.max(0, Number(parsed.mana) || 0)), emo: Array.isArray(parsed.emo) ? parsed.emo.filter((e) => Array.isArray(e) && Date.now() - e[1] < RESPAWN_MS) : [] };
       }
       function loadSave() {
         try { return normalizeSave(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); }
@@ -771,7 +786,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 17';
+      const BUILD = 'сборка 19';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -853,7 +868,7 @@
         }
         if (data && data.progress && typeof data.progress === 'object' && Object.keys(data.progress).length) {
           save = normalizeSave(data.progress);
-          emoSet = new Set(save.emo);
+          emoSet = new Map(save.emo);
           localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
           renderStats();
           resetLocalProgressView();
@@ -922,13 +937,14 @@
         currentUser = null;
         if (watchId !== null && navigator.geolocation) { try { navigator.geolocation.clearWatch(watchId); } catch (_) {} watchId = null; }
         save = normalizeSave({});
-        emoSet = new Set();
+        emoSet = new Map();
         localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
         renderStats();
         resetLocalProgressView();
         renderAccount();
         closeObject();
         closeAuth();
+        clearOtherPlayers();
         showWelcome(notice);
       }
       function kick() {
@@ -979,10 +995,57 @@
         }
       }
       async function doLogout() {
+        if (currentUser) { try { await sb.from('player_positions').delete().eq('user_id', currentUser.id); } catch (_) {} }
         if (syncTimer) await pushProgress();
         try { await sb.auth.signOut({ scope: 'local' }); } catch (_) {}
         endSession('Вы вышли из аккаунта. Прогресс сохранён.');
       }
+
+      // ===== Другие игроки: каждые 3 секунды отправляем свою позицию и забираем чужие =====
+      const otherPlayers = new Map();
+      let presenceBusy = false, presenceErrorShown = false;
+      function clearOtherPlayers() {
+        otherPlayers.forEach((m) => m.remove());
+        otherPlayers.clear();
+      }
+      async function syncPlayers() {
+        if (!sb || !currentUser || kicked || !sessionClaimed || !syncReady) { clearOtherPlayers(); return; }
+        if (presenceBusy || document.hidden) return;
+        presenceBusy = true;
+        const myId = currentUser.id;
+        try {
+          if (playerPosition) {
+            const sent = await sb.from('player_positions').upsert({ user_id: myId, lat: playerPosition.lat, lon: playerPosition.lon });
+            if (sent.error) throw sent.error;
+          }
+          const { data, error } = await sb.from('player_positions').select('user_id,email,lat,lon').neq('user_id', myId);
+          if (error) throw error;
+          if (!currentUser || currentUser.id !== myId) return;   // пока ждали ответ, игрок вышел
+          const seen = new Set();
+          data.forEach((row) => {
+            seen.add(row.user_id);
+            let m = otherPlayers.get(row.user_id);
+            if (!m) {
+              const el = document.createElement('div');
+              el.className = 'other-player';
+              const label = document.createElement('div');
+              label.className = 'other-label';
+              label.textContent = row.email || 'игрок';
+              el.appendChild(label);
+              m = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([row.lon, row.lat]).addTo(map);
+              otherPlayers.set(row.user_id, m);
+            } else m.setLngLat([row.lon, row.lat]);
+          });
+          otherPlayers.forEach((m, id) => { if (!seen.has(id)) { m.remove(); otherPlayers.delete(id); } });
+          presenceErrorShown = false;
+        } catch (e) {
+          console.warn('Позиции игроков не синхронизируются', e);
+          if (!presenceErrorShown) { presenceErrorShown = true; toast('Игроки не синхронизируются: ' + (e.message || 'нет связи')); }
+        } finally {
+          presenceBusy = false;
+        }
+      }
+      window.setInterval(syncPlayers, 3000);
 
       $('welcomeBuild').textContent = 'Версия 0.3 · ' + BUILD;
       showWelcome('');
@@ -1017,7 +1080,7 @@
       });
       $('resetBtn').addEventListener('click', () => {
         if (!window.confirm(currentUser ? 'Сбросить весь прогресс аккаунта? Он будет удалён и на сервере.' : 'Сбросить весь тестовый прогресс на этом устройстве?')) return;
-        save = { xp: 0, found: [], items: 0, mana: 0, emo: [] }; emoSet = new Set(); persist(); refreshStars(true);
+        save = { xp: 0, found: [], items: 0, mana: 0, emo: [] }; emoSet = new Map(); persist(); refreshStars(true);
         createObjectMarkers(objectsInitializedAt || DEFAULT_CENTER);
         closeObject(); toast('Тестовый прогресс сброшен.');
       });
