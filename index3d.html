@@ -109,6 +109,9 @@
     .auth-input { display: block; width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(8,13,26,.9); color: var(--text); font: inherit; font-size: 16px; }
     .auth-msg { min-height: 16px; margin: 0 0 4px; color: #ffb4a8; font-size: 11px; line-height: 1.35; }
     .auth-msg.ok { color: var(--green); }
+    .kick-overlay { display: none; position: fixed; inset: 0; z-index: 690; align-items: center; justify-content: center; padding: 18px; background: rgba(2,6,17,.96); }
+    .kick-overlay.open { display: flex; }
+    .kick-card { width: min(420px, 100%); padding: 18px; border: 1px solid rgba(151,184,235,.28); border-radius: 20px; background: linear-gradient(160deg, rgba(20,32,58,.98), rgba(10,16,31,.98)); box-shadow: 0 18px 50px #000b; }
     .footer-note { margin-top: 7px; text-align: center; color: #8090aa; font-size: 9px; }
     @media (min-width: 700px) { .maplibregl-ctrl-bottom-right { bottom: 110px; } .bottom-panel { left: 18px; right: auto; width: 360px; bottom: 18px; } .legend { bottom: 22px; right: 18px; } .object-sheet { left: 50%; right: auto; width: min(430px, calc(100% - 24px)); transform: translateX(-50%); bottom: 18px; } }
   </style>
@@ -183,6 +186,14 @@
       <div class="sheet-actions"><button id="authLogout">Выйти</button></div>
     </div>
   </section>
+  <div class="kick-overlay" id="kickOverlay">
+    <div class="kick-card">
+      <div class="sheet-kicker">Сессия остановлена</div>
+      <h2 class="sheet-title">Вход выполнен на другом устройстве</h2>
+      <div class="sheet-description">В аккаунте можно играть только на одном устройстве. Эта сессия завершена, весь прогресс сохранён в аккаунте. Чтобы продолжить здесь, войдите снова (тогда другое устройство будет отключено).</div>
+      <div class="sheet-actions"><button class="primary" id="kickRelogin">Войти снова</button></div>
+    </div>
+  </div>
   <div class="toast" id="toast" role="status"></div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -565,6 +576,10 @@
       let currentUser = null;   // вошедший игрок
       let syncReady = false;    // true, когда прогресс с сервера уже загружен (до этого на сервер ничего не пишем)
       let syncTimer = null;
+      let kicked = false;       // эту сессию отключили (вход с другого устройства)
+      let sessionChannel = null;
+      // у каждой загрузки страницы свой номер: новая вкладка или устройство «занимает» аккаунт
+      const deviceId = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : String(Math.random()).slice(2) + String(Date.now());
       const objectLayers = new Map();
 
       function normalizeSave(parsed) {
@@ -777,11 +792,13 @@
         syncTimer = window.setTimeout(pushProgress, 1500);
       }
       async function pushProgress() {
-        if (!sb || !currentUser) return;
+        if (!sb || !currentUser || kicked) return;
         window.clearTimeout(syncTimer);
         syncTimer = null;
-        const { error } = await sb.from('player_progress').upsert({ user_id: currentUser.id, progress: save, updated_at: new Date().toISOString() });
+        // сервер сам проверяет, что это устройство всё ещё главное; если нет, вернёт false
+        const { data, error } = await sb.rpc('save_progress', { p_device: deviceId, p_progress: save });
         if (error) { console.warn('Сохранение не удалось', error); $('syncNote').textContent = 'Не удалось сохранить на сервере: ' + error.message; }
+        else if (data === false) kick();
         else $('syncNote').textContent = `Аккаунт: ${currentUser.email} · сохранено на сервере`;
       }
       function resetLocalProgressView() {
@@ -810,10 +827,64 @@
           toast('Прогресс этого устройства сохранён в аккаунте.');
         }
       }
+      async function claimSession() {
+        const { error } = await sb.from('player_sessions').upsert({ user_id: currentUser.id, device_id: deviceId, started_at: new Date().toISOString() });
+        if (error) {
+          console.warn('Не удалось занять сессию', error);
+          toast('Не удалось начать сессию: ' + error.message);
+          $('syncNote').textContent = 'Не удалось занять сессию: ' + error.message + '. Сохранение отключено.';
+          return false;
+        }
+        startSessionWatch();
+        return true;
+      }
+      function stopSessionWatch() {
+        if (sessionChannel) { try { sb.removeChannel(sessionChannel); } catch (_) {} sessionChannel = null; }
+      }
+      function startSessionWatch() {
+        stopSessionWatch();
+        try {
+          // мгновенно: сервер сообщает, что вошли с другого устройства
+          sessionChannel = sb.channel('session-' + currentUser.id)
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'player_sessions', filter: 'user_id=eq.' + currentUser.id },
+              (payload) => { const row = payload && payload.new; if (row && row.device_id && row.device_id !== deviceId) kick(); })
+            .subscribe();
+        } catch (e) { console.warn('Мгновенное отключение не включилось, работает проверка по таймеру', e); }
+      }
+      // запасная проверка: раз в 15 секунд и при возвращении в игру
+      async function checkSession() {
+        if (!sb || !currentUser || kicked || !syncReady) return;
+        const { data, error } = await sb.from('player_sessions').select('device_id').eq('user_id', currentUser.id).maybeSingle();
+        if (error || !data) return;
+        if (data.device_id !== deviceId) kick();
+      }
+      function kick() {
+        if (kicked || !currentUser) return;
+        kicked = true;
+        window.clearTimeout(syncTimer);
+        syncTimer = null;
+        syncReady = false;
+        stopSessionWatch();
+        currentUser = null;
+        try { sb.auth.signOut({ scope: 'local' }); } catch (_) {}   // выходим только здесь, на другом устройстве сессия остаётся
+        if (watchId !== null && navigator.geolocation) { try { navigator.geolocation.clearWatch(watchId); } catch (_) {} watchId = null; }
+        save = normalizeSave({});
+        emoSet = new Set();
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
+        renderStats();
+        resetLocalProgressView();
+        renderAccount();
+        closeObject();
+        closeAuth();
+        $('kickOverlay').classList.add('open');
+      }
       async function onSignedIn(user) {
+        kicked = false;
+        $('kickOverlay').classList.remove('open');
         currentUser = user;
         syncReady = false;
         renderAccount();
+        if (!(await claimSession())) return;
         await pullProgress();
       }
       async function doAuth(kind) {
@@ -837,7 +908,8 @@
       }
       async function doLogout() {
         if (syncTimer) await pushProgress();
-        try { await sb.auth.signOut(); } catch (_) {}
+        stopSessionWatch();
+        try { await sb.auth.signOut({ scope: 'local' }); } catch (_) {}
         currentUser = null;
         syncReady = false;
         save = normalizeSave({});
@@ -863,6 +935,9 @@
       $('authSignup').addEventListener('click', () => doAuth('signup'));
       $('authPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth('login'); });
       $('authLogout').addEventListener('click', doLogout);
+      $('kickRelogin').addEventListener('click', openAuth);
+      window.setInterval(checkSession, 15000);
+      window.addEventListener('focus', checkSession);
 
       $('locateBtn').addEventListener('click', locatePlayer);
       $('demoBtn').addEventListener('click', enableDemoPosition);
@@ -899,7 +974,7 @@
       window.addEventListener('pageshow', () => window.setTimeout(refreshMapSize, 100), { passive: true });
       document.addEventListener('visibilitychange', () => {
         if (document.hidden && syncTimer) pushProgress();
-        if (!document.hidden) window.setTimeout(refreshMapSize, 150);
+        if (!document.hidden) { window.setTimeout(refreshMapSize, 150); checkSession(); }
       });
       window.addEventListener('load', () => window.setTimeout(refreshMapSize, 100));
     })();
