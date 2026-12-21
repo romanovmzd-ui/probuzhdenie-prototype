@@ -153,6 +153,7 @@
       <button id="resetBtn">Сбросить тест</button>
     </div>
     <div class="hint" id="mainHint">Подойдите к звёздам ближе 50 м и нажмите «Собрать эмоции», чтобы пополнить ману. Нажмите на светящийся объект, чтобы исследовать его.</div>
+    <div class="footer-note" id="guardNote"></div>
     <div class="footer-note" id="syncNote">Гость: прогресс хранится только на этом устройстве · войдите, чтобы сохранять на сервере</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
   </section>
@@ -578,6 +579,8 @@
       let syncTimer = null;
       let kicked = false;       // эту сессию отключили (вход с другого устройства)
       let sessionChannel = null;
+      let sessionClaimed = false; // это устройство уже занято аккаунт на сервере
+      let realtimeStatus = '';
       // у каждой загрузки страницы свой номер: новая вкладка или устройство «занимает» аккаунт
       const deviceId = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : String(Math.random()).slice(2) + String(Date.now());
       const objectLayers = new Map();
@@ -782,6 +785,7 @@
         $('authTitle').textContent = currentUser ? 'Ваш аккаунт' : 'Вход в игру';
         if (currentUser) $('authUserInfo').textContent = `Вы вошли как ${currentUser.email}. Прогресс сохраняется на сервере и одинаков на всех ваших устройствах. При выходе он останется в аккаунте, а на этом устройстве очистится.`;
         $('syncNote').textContent = currentUser ? `Аккаунт: ${currentUser.email} · прогресс сохраняется на сервере` : 'Гость: прогресс хранится только на этом устройстве · войдите, чтобы сохранять на сервере';
+        renderGuard();
       }
       function openAuth() { renderAccount(); setAuthMsg(''); $('authBackdrop').classList.add('open'); $('authSheet').classList.add('open'); }
       function closeAuth() { $('authBackdrop').classList.remove('open'); $('authSheet').classList.remove('open'); }
@@ -827,7 +831,13 @@
           toast('Прогресс этого устройства сохранён в аккаунте.');
         }
       }
+      function renderGuard() {
+        const el = $('guardNote');
+        if (!el) return;
+        el.textContent = !currentUser ? '' : (realtimeStatus === 'SUBSCRIBED' ? 'Защита сессии: мгновенная' : 'Защита сессии: проверка каждые 5 секунд (мгновенный канал не подключён)');
+      }
       async function claimSession() {
+        sessionClaimed = false;
         const { error } = await sb.from('player_sessions').upsert({ user_id: currentUser.id, device_id: deviceId, started_at: new Date().toISOString() });
         if (error) {
           console.warn('Не удалось занять сессию', error);
@@ -835,25 +845,37 @@
           $('syncNote').textContent = 'Не удалось занять сессию: ' + error.message + '. Сохранение отключено.';
           return false;
         }
+        sessionClaimed = true;
         startSessionWatch();
         return true;
       }
       function stopSessionWatch() {
+        realtimeStatus = '';
         if (sessionChannel) { try { sb.removeChannel(sessionChannel); } catch (_) {} sessionChannel = null; }
       }
+      // Мгновенный канал: устройство, которое заняло аккаунт, «кричит» об этом всем остальным.
+      // Услышав крик, другое устройство не верит на слово, а сверяется с базой и только потом выходит.
       function startSessionWatch() {
         stopSessionWatch();
+        let announced = false;
         try {
-          // мгновенно: сервер сообщает, что вошли с другого устройства
-          sessionChannel = sb.channel('session-' + currentUser.id)
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'player_sessions', filter: 'user_id=eq.' + currentUser.id },
-              (payload) => { const row = payload && payload.new; if (row && row.device_id && row.device_id !== deviceId) kick(); })
-            .subscribe();
-        } catch (e) { console.warn('Мгновенное отключение не включилось, работает проверка по таймеру', e); }
+          const ch = sb.channel('session-' + currentUser.id, { config: { broadcast: { self: false } } })
+            .on('broadcast', { event: 'claimed' }, () => checkSession())
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'player_sessions', filter: 'user_id=eq.' + currentUser.id }, () => checkSession());
+          sessionChannel = ch;
+          ch.subscribe((status) => {
+            realtimeStatus = status;
+            renderGuard();
+            if (status === 'SUBSCRIBED') {
+              if (!announced) { announced = true; try { ch.send({ type: 'broadcast', event: 'claimed', payload: { device: deviceId } }); } catch (_) {} }
+              else checkSession();   // канал переподключился: проверяем, не пропустили ли мы чужой вход
+            }
+          });
+        } catch (e) { console.warn('Мгновенный канал не включился, работает проверка по таймеру', e); }
       }
-      // запасная проверка: раз в 15 секунд и при возвращении в игру
+      // Проверка по базе: раз в 5 секунд, при возвращении в игру и по сигналу
       async function checkSession() {
-        if (!sb || !currentUser || kicked || !syncReady) return;
+        if (!sb || !currentUser || kicked || !sessionClaimed) return;
         const { data, error } = await sb.from('player_sessions').select('device_id').eq('user_id', currentUser.id).maybeSingle();
         if (error || !data) return;
         if (data.device_id !== deviceId) kick();
@@ -864,6 +886,7 @@
         window.clearTimeout(syncTimer);
         syncTimer = null;
         syncReady = false;
+        sessionClaimed = false;
         stopSessionWatch();
         currentUser = null;
         try { sb.auth.signOut({ scope: 'local' }); } catch (_) {}   // выходим только здесь, на другом устройстве сессия остаётся
@@ -880,6 +903,7 @@
       }
       async function onSignedIn(user) {
         kicked = false;
+        sessionClaimed = false;
         $('kickOverlay').classList.remove('open');
         currentUser = user;
         syncReady = false;
@@ -912,6 +936,7 @@
         try { await sb.auth.signOut({ scope: 'local' }); } catch (_) {}
         currentUser = null;
         syncReady = false;
+        sessionClaimed = false;
         save = normalizeSave({});
         emoSet = new Set();
         localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
@@ -936,7 +961,7 @@
       $('authPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') doAuth('login'); });
       $('authLogout').addEventListener('click', doLogout);
       $('kickRelogin').addEventListener('click', openAuth);
-      window.setInterval(checkSession, 15000);
+      window.setInterval(checkSession, 5000);
       window.addEventListener('focus', checkSession);
 
       $('locateBtn').addEventListener('click', locatePlayer);
