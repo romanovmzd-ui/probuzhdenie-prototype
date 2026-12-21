@@ -771,13 +771,29 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 16';
+      const BUILD = 'сборка 17';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
       function setAuthMsg(text, ok) { const el = $('authMsg'); el.textContent = text || ''; el.className = 'auth-msg' + (ok ? ' ok' : ''); }
+      function isNetworkError(message) { return /load failed|failed to fetch|networkerror|network request failed|fetch failed/i.test(String(message || '')); }
+      function netMessage(step, message) {
+        return `Нет связи с сервером (шаг «${step}»: ${message}). Проверьте интернет, отключите VPN и блокировщики рекламы и нажмите «Войти» ещё раз.`;
+      }
+      // Safari иногда «роняет» запрос ("Load failed"): при сетевой ошибке пробуем ещё до 3 раз
+      async function retryNet(fn, tries) {
+        let last;
+        for (let i = 0; i < (tries || 3); i++) {
+          last = await fn();
+          const msg = last && last.error && last.error.message;
+          if (!msg || !isNetworkError(msg)) return last;
+          await new Promise((r) => window.setTimeout(r, 600 * (i + 1)));
+        }
+        return last;
+      }
       function authError(message) {
         const m = String(message || '');
+        if (isNetworkError(m)) return netMessage('вход', m);
         if (/invalid login/i.test(m)) return 'Неверная почта или пароль.';
         if (/already registered/i.test(m)) return 'Эта почта уже зарегистрирована. Нажмите «Войти».';
         if (/at least 6/i.test(m)) return 'Пароль слишком короткий: минимум 6 символов.';
@@ -830,9 +846,9 @@
         if (objectsInitializedAt) createObjectMarkers(objectsInitializedAt);
       }
       async function pullProgress() {
-        const { data, error } = await sb.from('player_progress').select('progress').eq('user_id', currentUser.id).maybeSingle();
+        const { data, error } = await retryNet(() => sb.from('player_progress').select('progress').eq('user_id', currentUser.id).maybeSingle());
         if (error) {
-          authFailMsg = 'Не удалось загрузить прогресс: ' + error.message;
+          authFailMsg = isNetworkError(error.message) ? netMessage('загрузить прогресс', error.message) : 'Не удалось загрузить прогресс: ' + error.message;
           return false;
         }
         if (data && data.progress && typeof data.progress === 'object' && Object.keys(data.progress).length) {
@@ -855,10 +871,10 @@
       // ----- единственная сессия -----
       async function claimSession() {
         sessionClaimed = false;
-        const { error } = await sb.from('player_sessions').upsert({ user_id: currentUser.id, device_id: deviceId, started_at: new Date().toISOString() });
+        const { error } = await retryNet(() => sb.from('player_sessions').upsert({ user_id: currentUser.id, device_id: deviceId, started_at: new Date().toISOString() }));
         if (error) {
           console.warn('Не удалось занять сессию', error);
-          authFailMsg = 'Не удалось начать сессию: ' + error.message;
+          authFailMsg = isNetworkError(error.message) ? netMessage('занять сессию', error.message) : 'Не удалось начать сессию: ' + error.message;
           return false;
         }
         sessionClaimed = true;
@@ -939,7 +955,7 @@
         setAuthMsg('Подождите…', true);
         $('authLogin').disabled = true; $('authSignup').disabled = true;
         try {
-          const res = kind === 'signup' ? await sb.auth.signUp({ email, password }) : await sb.auth.signInWithPassword({ email, password });
+          const res = await retryNet(() => kind === 'signup' ? sb.auth.signUp({ email, password }) : sb.auth.signInWithPassword({ email, password }));
           if (res.error) { setAuthMsg(authError(res.error.message)); return; }
           if (!res.data.session) { setAuthMsg('Аккаунт создан. Откройте письмо, подтвердите почту, потом нажмите «Войти».', true); return; }
           try { localStorage.setItem(EMAIL_KEY, email); } catch (_) {}
