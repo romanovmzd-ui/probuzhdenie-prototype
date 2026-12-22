@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101722">
-  <title>Пробуждение — лаборатория яркости и контрастности</title>
+  <title>Пробуждение — лаборатория цветокоррекции карты</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <style>
     :root {
@@ -21,11 +21,15 @@
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     #map { position: absolute; inset: 0; background: #d7dddf; }
-    /* Filter is applied only to the map canvas, not to the controls or attribution. */
-    #map .maplibregl-canvas { filter: brightness(1.04) contrast(1.09); transition: filter .12s linear; }
+    /* Цветокоррекция применяется только к картографическому полотну. */
+    #map .maplibregl-canvas { filter: brightness(1.04) contrast(1.09) saturate(1.30); transition: filter .12s linear; }
+    /* Цветовой оверлей лежит над картой, но не перехватывает жесты и клики. */
+    #colorOverlay { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; background: #e9b86c; mix-blend-mode: soft-light; transition: background-color .12s linear, opacity .12s linear; }
+    #map .maplibregl-control-container { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+    #map .maplibregl-control { pointer-events: auto; }
     .panel {
       position: absolute; z-index: 5; top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left));
-      width: min(350px, calc(100vw - 28px)); max-height: calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      width: min(350px, calc(100vw - 28px)); max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
       overflow: auto; padding: 17px; border: 1px solid var(--panel-border); border-radius: 17px;
       background: var(--panel); box-shadow: 0 16px 50px rgba(0,0,0,.32); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
     }
@@ -42,6 +46,10 @@
     .control label { font-size: 13px; font-weight: 650; }
     .value { min-width: 62px; color: #c9d9f4; font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
     input[type="range"] { display: block; width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
+    .color-row { display: grid; grid-template-columns: 1fr 54px; align-items: center; gap: 10px; }
+    input[type="color"] { width: 54px; height: 34px; padding: 3px; border: 1px solid rgba(195,211,235,.25); border-radius: 9px; background: rgba(0,0,0,.2); cursor: pointer; }
+    select { width: 100%; min-height: 36px; padding: 7px 9px; color: var(--text); background: #172338; border: 1px solid rgba(157,192,245,.24); border-radius: 9px; font: inherit; font-size: 12px; }
+    .section-title { margin: 15px 0 2px; color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
     .range-ends { display: flex; justify-content: space-between; margin-top: 5px; color: #8190a8; font-size: 10px; }
     .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
     .action { min-height: 38px; padding: 8px 10px; color: var(--text); background: rgba(123,158,209,.13); border: 1px solid rgba(157,192,245,.24); border-radius: 10px; font-size: 11px; font-weight: 700; }
@@ -61,12 +69,14 @@
   </style>
 </head>
 <body>
-  <div id="map" aria-label="Предпросмотр карты CARTO Voyager без подписей"></div>
+  <div id="map" aria-label="Предпросмотр карты CARTO Voyager без подписей">
+    <div id="colorOverlay" aria-hidden="true"></div>
+  </div>
 
   <section class="panel" aria-label="Настройки карты">
     <div class="eyebrow">Пробуждение · визуальная настройка</div>
-    <h1>Яркость и контрастность</h1>
-    <p class="intro">Настраивай фильтр прямо на фрагменте настоящей карты Voyager. Карта двигается и масштабируется; фильтр затрагивает только картографическое изображение.</p>
+    <h1>Цветокоррекция карты</h1>
+    <p class="intro">Настраивай яркость, контраст, насыщенность и цветовой оверлей прямо на фрагменте настоящей карты Voyager. День и ночь имеют независимые настройки.</p>
 
     <div class="mode-switch" role="group" aria-label="Режим освещения">
       <button class="mode-btn" id="dayBtn" type="button" aria-pressed="true">☀ День</button>
@@ -92,12 +102,51 @@
       <div class="range-ends"><span>Мягче · 50%</span><span>Резче · 200%</span></div>
     </div>
 
+    <div class="control">
+      <div class="control-head">
+        <label for="saturation">Насыщенность</label>
+        <output class="value" id="saturationValue" for="saturation">130%</output>
+      </div>
+      <input id="saturation" type="range" min="0" max="250" step="1" value="130">
+      <div class="range-ends"><span>Ч/Б · 0%</span><span>Сочно · 250%</span></div>
+    </div>
+
+    <div class="section-title">Цветовой оверлей</div>
+    <div class="control">
+      <div class="control-head">
+        <label for="overlayOpacity">Интенсивность оверлея</label>
+        <output class="value" id="overlayOpacityValue" for="overlayOpacity">0%</output>
+      </div>
+      <input id="overlayOpacity" type="range" min="0" max="65" step="1" value="0">
+      <div class="range-ends"><span>Нет · 0%</span><span>Сильнее · 65%</span></div>
+    </div>
+
+    <div class="control">
+      <div class="control-head"><label for="overlayColor">Цвет оверлея</label><output class="value" id="overlayColorValue">#E9B86C</output></div>
+      <div class="color-row">
+        <div class="note" style="margin:0">Подбери тёплый, холодный или любой другой оттенок.</div>
+        <input id="overlayColor" type="color" value="#e9b86c" aria-label="Цветовой оверлей">
+      </div>
+    </div>
+
+    <div class="control">
+      <div class="control-head"><label for="overlayBlend">Режим наложения</label></div>
+      <select id="overlayBlend">
+        <option value="soft-light" selected>Мягкий свет — деликатный оттенок</option>
+        <option value="overlay">Перекрытие — ярче и контрастнее</option>
+        <option value="multiply">Умножение — затемнение и тонирование</option>
+        <option value="screen">Экран — осветляющий оттенок</option>
+        <option value="color">Цвет — оттенок с сохранением яркости</option>
+        <option value="normal">Обычный — сплошная цветная вуаль</option>
+      </select>
+    </div>
+
     <div class="buttons">
       <button class="action" id="resetBtn" type="button">Сбросить режим</button>
       <button class="action" id="copyBtn" type="button">Скопировать настройки</button>
     </div>
     <div class="status" id="status" role="status" aria-live="polite"></div>
-    <p class="note">Фильтры дня и ночи хранятся отдельно. Переключение режима не стирает настройки другого режима. Скопируй итоговые значения, чтобы перенести их в игру.</p>
+    <p class="note">Яркость, контраст, насыщенность и оверлей настраиваются отдельно для дня и ночи. Оверлей лежит поверх карты и не влияет на панель управления. Скопируй JSON, чтобы перенести настройки в игру.</p>
   </section>
 
   <div class="map-help">Перетаскивай карту · масштабируй колесом или жестом</div>
@@ -114,8 +163,8 @@
       const STYLE_URL = `https://basemaps.cartocdn.com/gl/voyager-nolabels-gl-style/style.json?key=${CARTO_KEY}`;
 
       const settings = {
-        day: { brightness: 104, contrast: 109 },
-        night: { brightness: 82, contrast: 116 }
+        day: { brightness: 104, contrast: 109, saturation: 130, overlayColor: '#e9b86c', overlayOpacity: 0, overlayBlend: 'soft-light' },
+        night: { brightness: 82, contrast: 116, saturation: 125, overlayColor: '#273b74', overlayOpacity: 0, overlayBlend: 'soft-light' }
       };
       let activeMode = 'day';
 
@@ -141,20 +190,36 @@
       const byId = (id) => document.getElementById(id);
       const brightness = byId('brightness');
       const contrast = byId('contrast');
+      const saturation = byId('saturation');
+      const overlayOpacity = byId('overlayOpacity');
+      const overlayColor = byId('overlayColor');
+      const overlayBlend = byId('overlayBlend');
       const mapCanvas = () => document.querySelector('#map .maplibregl-canvas');
+      const overlay = byId('colorOverlay');
 
       function applyFilter() {
         const canvas = mapCanvas();
-        if (!canvas) return;
         const s = settings[activeMode];
-        canvas.style.filter = `brightness(${s.brightness / 100}) contrast(${s.contrast / 100})`;
+        if (canvas) {
+          canvas.style.filter = `brightness(${s.brightness / 100}) contrast(${s.contrast / 100}) saturate(${s.saturation / 100})`;
+        }
+        overlay.style.backgroundColor = s.overlayColor;
+        overlay.style.opacity = String(s.overlayOpacity / 100);
+        overlay.style.mixBlendMode = s.overlayBlend;
         byId('brightnessValue').textContent = `${s.brightness}%`;
         byId('contrastValue').textContent = `${s.contrast}%`;
+        byId('saturationValue').textContent = `${s.saturation}%`;
+        byId('overlayOpacityValue').textContent = `${s.overlayOpacity}%`;
+        byId('overlayColorValue').textContent = s.overlayColor.toUpperCase();
         brightness.value = String(s.brightness);
         contrast.value = String(s.contrast);
+        saturation.value = String(s.saturation);
+        overlayOpacity.value = String(s.overlayOpacity);
+        overlayColor.value = s.overlayColor;
+        overlayBlend.value = s.overlayBlend;
         byId('dayBtn').setAttribute('aria-pressed', String(activeMode === 'day'));
         byId('nightBtn').setAttribute('aria-pressed', String(activeMode === 'night'));
-        byId('modeDescription').textContent = activeMode === 'day' ? 'Дневные настройки фильтра' : 'Ночные настройки фильтра';
+        byId('modeDescription').textContent = activeMode === 'day' ? 'Дневные настройки цветокоррекции' : 'Ночные настройки цветокоррекции';
       }
 
       function selectMode(mode) {
@@ -170,19 +235,35 @@
         settings[activeMode].contrast = Number(contrast.value);
         applyFilter();
       });
+      saturation.addEventListener('input', () => {
+        settings[activeMode].saturation = Number(saturation.value);
+        applyFilter();
+      });
+      overlayOpacity.addEventListener('input', () => {
+        settings[activeMode].overlayOpacity = Number(overlayOpacity.value);
+        applyFilter();
+      });
+      overlayColor.addEventListener('input', () => {
+        settings[activeMode].overlayColor = overlayColor.value;
+        applyFilter();
+      });
+      overlayBlend.addEventListener('change', () => {
+        settings[activeMode].overlayBlend = overlayBlend.value;
+        applyFilter();
+      });
       byId('dayBtn').addEventListener('click', () => selectMode('day'));
       byId('nightBtn').addEventListener('click', () => selectMode('night'));
       byId('resetBtn').addEventListener('click', () => {
         settings[activeMode] = activeMode === 'day'
-          ? { brightness: 100, contrast: 100 }
-          : { brightness: 75, contrast: 115 };
+          ? { brightness: 100, contrast: 100, saturation: 100, overlayColor: '#e9b86c', overlayOpacity: 0, overlayBlend: 'soft-light' }
+          : { brightness: 75, contrast: 115, saturation: 100, overlayColor: '#273b74', overlayOpacity: 0, overlayBlend: 'soft-light' };
         applyFilter();
         byId('status').textContent = 'Настройки текущего режима сброшены.';
       });
       byId('copyBtn').addEventListener('click', async () => {
         const payload = {
-          day: { ...settings.day, brightnessFactor: Number((settings.day.brightness / 100).toFixed(2)), contrastFactor: Number((settings.day.contrast / 100).toFixed(2)) },
-          night: { ...settings.night, brightnessFactor: Number((settings.night.brightness / 100).toFixed(2)), contrastFactor: Number((settings.night.contrast / 100).toFixed(2)) }
+          day: { ...settings.day, brightnessFactor: Number((settings.day.brightness / 100).toFixed(2)), contrastFactor: Number((settings.day.contrast / 100).toFixed(2)), saturationFactor: Number((settings.day.saturation / 100).toFixed(2)) },
+          night: { ...settings.night, brightnessFactor: Number((settings.night.brightness / 100).toFixed(2)), contrastFactor: Number((settings.night.contrast / 100).toFixed(2)), saturationFactor: Number((settings.night.saturation / 100).toFixed(2)) }
         };
         const output = JSON.stringify(payload, null, 2);
         try {
