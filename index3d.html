@@ -493,7 +493,7 @@
       function startTwinkle() {
         if (twinkleTimer) return;
         twinkleTimer = window.setInterval(() => {
-          if (!styleLoaded || !magicVisible || document.hidden) return;
+          if (!styleLoaded || !magicVisible || document.hidden || map.getTerrain()) return;   // с рельефом не мерцаем: слишком тяжело
           const t = performance.now() / 1000;
           for (let k = 0; k < 3; k++) {
             if (!map.getLayer('stars-' + k)) continue;
@@ -822,7 +822,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 27';
+      const BUILD = 'сборка 28';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1098,7 +1098,7 @@
         if (!styleLoaded) { toast('Карта ещё загружается.'); return; }
         terrainOn = !terrainOn;
         if (terrainOn && !map.getSource('dem')) {
-          map.addSource('dem', { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14,
+          map.addSource('dem', { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 12,
             tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'] });
         }
         map.setTerrain(terrainOn ? { source: 'dem', exaggeration: 1.5 } : null);
