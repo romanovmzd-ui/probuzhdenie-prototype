@@ -617,12 +617,19 @@
       const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
       // цвет ночью зависит от того, что это: вода, дом, дорога, зелень, суша
       function nightColor(layer, day) {
-        const src = layer['source-layer'] || '', name = layer.id + ' ' + src;
+        const name = (layer.id + ' ' + (layer['source-layer'] || '')).toLowerCase();
         if (layer.type === 'background') return rgb('#121a2e');
         if (/water/.test(name)) return rgb('#124a80');
-        if (src === 'building') return rgb('#6d7a99');
-        if (src === 'transportation') return rgb(/case/.test(name) ? '#3a414e' : /rail/.test(name) ? '#7d8292' : '#b4bac9');
-        if (/boundary/.test(name)) return rgb('#3a4452');
+        if (/building/.test(name)) return rgb('#4c5a7d');
+        if (/boundar|admin/.test(name)) return rgb('#3a4452');
+        if (layer.type === 'line') {            // все остальные линии на карте — это дороги и пути
+          if (/case|casing/.test(name)) return rgb('#4a3a1f');
+          if (/rail/.test(name)) return rgb('#7d8292');
+          if (/mot|trunk|pri|major|highway/.test(name)) return rgb('#ffd873');
+          if (/sec|ter/.test(name)) return rgb('#f4bd58');
+          if (/path|foot|pedestrian|track/.test(name)) return rgb('#a87c45');
+          return rgb('#e0a64e');
+        }
         return rgb(day[1] > day[0] + 4 && day[1] > day[2] ? '#17462f' : '#172136');
       }
       function themeColor(layer, text) {
@@ -639,26 +646,6 @@
         if (Array.isArray(value)) return value.map((v) => recolor(layer, v));
         if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, recolor(layer, v)]));
         return value;
-      }
-      // Ночные дома и дороги: свои непрозрачные слои поверх карты, проявляются вместе с темнотой
-      const NIGHT_IDS = ['night-buildings', 'night-roads'];
-      function addNightLayers() {
-        const water = map.getStyle().layers.find((l) => l['source-layer'] === 'water');
-        if (!water || map.getLayer(NIGHT_IDS[0])) return;
-        const before = map.getLayer('accuracy-fill') ? 'accuracy-fill' : undefined;
-        map.addLayer({ id: 'night-buildings', type: 'fill', source: water.source, 'source-layer': 'building', minzoom: 13,
-          layout: { visibility: 'none' },
-          paint: { 'fill-color': '#4c5a7d', 'fill-outline-color': '#9aabd6', 'fill-opacity': 0 } }, before);
-        const byClass = (main, middle, street, other) => ['match', ['get', 'class'],
-          ['motorway', 'trunk', 'primary'], main, ['secondary', 'tertiary'], middle, ['minor', 'service'], street, other];
-        map.addLayer({ id: 'night-roads', type: 'line', source: water.source, 'source-layer': 'transportation',
-          filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'path', 'track']]],
-          layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
-          paint: {
-            'line-color': byClass('#ffd873', '#f4bd58', '#d99c48', '#a87c45'),
-            'line-width': ['interpolate', ['linear'], ['zoom'], 12, byClass(2, 1.4, 0.8, 0.4), 16, byClass(7, 5, 3, 1.4), 19, byClass(22, 17, 11, 4)],
-            'line-opacity': 0
-          } }, before);
       }
       async function loadVoyager() {
         if (dayLayers || dayLoading) return;
@@ -678,7 +665,6 @@
             added.push({ id: layer.id, paint, source: l });
           });
           dayLayers = added;
-          addNightLayers();
           applyTheme();
         } catch (e) {
           console.warn('Voyager не загрузился', e);
@@ -694,15 +680,20 @@
           if (!magicVisible) {
             lightLevel = daylight();
             dayLayers.forEach(({ id, paint, source }) => {
+              const isBuilding = /building/i.test(source.id + ' ' + source['source-layer']);
+              const key = source.type === 'line' ? 'line-opacity' : (isBuilding ? 'fill-opacity' : '');
+              if (key && !/boundar|admin|water/i.test(id)) {
+                const own = paint[key] === undefined ? 1 : paint[key];
+                const night = 1 - lightLevel;
+                map.setPaintProperty(id, key, typeof own === 'number' ? own + (1 - own) * night : (night > 0.5 ? 1 : own));
+              }
+              if (isBuilding && source.type === 'fill') {   // светлый контур домов проявляется с темнотой
+                map.setPaintProperty(id, 'fill-outline-color', lightLevel < 0.5 ? '#9aabd6' : recolor(source, paint['fill-outline-color'] || paint['fill-color'] || '#000000'));
+              }
               Object.keys(paint).filter((k) => k.endsWith('-color')).forEach((k) => map.setPaintProperty(id, k, recolor(source, paint[k])));
             });
           }
           (dayLayers || []).forEach(({ id }) => map.setLayoutProperty(id, 'visibility', magicVisible ? 'none' : 'visible'));
-          if (map.getLayer('night-roads')) {
-            NIGHT_IDS.forEach((id) => map.setLayoutProperty(id, 'visibility', magicVisible ? 'none' : 'visible'));
-            map.setPaintProperty('night-buildings', 'fill-opacity', 1 - lightLevel);
-            map.setPaintProperty('night-roads', 'line-opacity', 1 - lightLevel);
-          }
           // заливка круга точности GPS на обычной карте только мешает, оставляем тонкую линию
           if (map.getLayer('accuracy-fill')) map.setLayoutProperty('accuracy-fill', 'visibility', magicVisible ? 'visible' : 'none');
           baseLayers.forEach(([id, visibility]) => map.setLayoutProperty(id, 'visibility', magicVisible ? visibility : 'none'));
@@ -963,7 +954,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 39';
+      const BUILD = 'сборка 40';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1241,7 +1232,8 @@
         $('timePhase').textContent = level > 0.95 ? 'день' : (level < 0.05 ? 'ночь' : 'сумерки');
         if (!sliderHeld) $('timeSlider').value = d.getHours() * 60 + d.getMinutes();
         document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === clockSpeed));
-        $('timeNote').textContent = magicVisible ? 'Цвета меняются на обычной карте. Выключите магическое зрение, чтобы увидеть.' : '';
+        $('timeNote').textContent = magicVisible ? 'Цвета меняются на обычной карте. Выключите магическое зрение, чтобы увидеть.'
+          : 'Слои: ' + [...new Set((dayLayers || []).map((l) => l.source['source-layer']).filter(Boolean))].join(', ');
       }
       function tickClock() {
         renderClock();
