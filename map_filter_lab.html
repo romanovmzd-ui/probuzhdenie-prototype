@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101722">
+  <title>Пробуждение — лаборатория яркости и контрастности</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c111b;
+      --panel: rgba(15, 23, 36, .94);
+      --panel-border: rgba(195, 211, 235, .18);
+      --text: #eef4ff;
+      --muted: #9eacc2;
+      --accent: #85baff;
+      --accent2: #b89aff;
+      --track: #26354d;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    #map { position: absolute; inset: 0; background: #d7dddf; }
+    /* Filter is applied only to the map canvas, not to the controls or attribution. */
+    #map .maplibregl-canvas { filter: brightness(1.04) contrast(1.09); transition: filter .12s linear; }
+    .panel {
+      position: absolute; z-index: 5; top: max(14px, env(safe-area-inset-top)); left: max(14px, env(safe-area-inset-left));
+      width: min(350px, calc(100vw - 28px)); max-height: calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      overflow: auto; padding: 17px; border: 1px solid var(--panel-border); border-radius: 17px;
+      background: var(--panel); box-shadow: 0 16px 50px rgba(0,0,0,.32); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    }
+    .eyebrow { color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 5px 0 4px; font-size: 20px; line-height: 1.2; }
+    .intro { margin: 0 0 15px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+    .mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; padding: 4px; border: 1px solid var(--panel-border); border-radius: 12px; background: rgba(0,0,0,.18); }
+    button { font: inherit; cursor: pointer; }
+    .mode-btn { min-height: 39px; color: var(--muted); background: transparent; border: 1px solid transparent; border-radius: 9px; font-size: 13px; font-weight: 700; }
+    .mode-btn[aria-pressed="true"] { color: #fff; background: linear-gradient(135deg, rgba(89,145,208,.42), rgba(137,105,194,.38)); border-color: rgba(157,192,245,.34); }
+    .mode-description { margin: 9px 1px 15px; color: var(--muted); font-size: 11px; }
+    .control { padding: 13px 0 11px; border-top: 1px solid rgba(195,211,235,.12); }
+    .control-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 9px; }
+    .control label { font-size: 13px; font-weight: 650; }
+    .value { min-width: 62px; color: #c9d9f4; font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+    input[type="range"] { display: block; width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; }
+    .range-ends { display: flex; justify-content: space-between; margin-top: 5px; color: #8190a8; font-size: 10px; }
+    .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+    .action { min-height: 38px; padding: 8px 10px; color: var(--text); background: rgba(123,158,209,.13); border: 1px solid rgba(157,192,245,.24); border-radius: 10px; font-size: 11px; font-weight: 700; }
+    .action:active, .mode-btn:active { transform: translateY(1px); }
+    .status { min-height: 16px; margin-top: 9px; color: #9ed5b9; font-size: 10px; }
+    .note { margin: 5px 0 0; color: #8998ae; font-size: 10px; line-height: 1.45; }
+    .map-help { position: absolute; z-index: 4; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 7px 11px; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; background: rgba(12,18,29,.76); color: #eff5ff; font-size: 11px; white-space: nowrap; pointer-events: none; }
+    .maplibregl-ctrl-group { border-radius: 10px !important; overflow: hidden; }
+    .maplibregl-ctrl button { cursor: pointer; }
+    @media (max-width: 640px) {
+      .panel { top: max(9px, env(safe-area-inset-top)); left: 9px; width: min(310px, calc(100vw - 18px)); padding: 13px; border-radius: 14px; }
+      h1 { font-size: 18px; }
+      .intro { margin-bottom: 11px; }
+      .control { padding: 10px 0 8px; }
+      .map-help { bottom: max(10px, env(safe-area-inset-bottom)); font-size: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="map" aria-label="Предпросмотр карты CARTO Voyager без подписей"></div>
+
+  <section class="panel" aria-label="Настройки карты">
+    <div class="eyebrow">Пробуждение · визуальная настройка</div>
+    <h1>Яркость и контрастность</h1>
+    <p class="intro">Настраивай фильтр прямо на фрагменте настоящей карты Voyager. Карта двигается и масштабируется; фильтр затрагивает только картографическое изображение.</p>
+
+    <div class="mode-switch" role="group" aria-label="Режим освещения">
+      <button class="mode-btn" id="dayBtn" type="button" aria-pressed="true">☀ День</button>
+      <button class="mode-btn" id="nightBtn" type="button" aria-pressed="false">☾ Ночь</button>
+    </div>
+    <div class="mode-description" id="modeDescription">Дневные настройки фильтра</div>
+
+    <div class="control">
+      <div class="control-head">
+        <label for="brightness">Яркость</label>
+        <output class="value" id="brightnessValue" for="brightness">104%</output>
+      </div>
+      <input id="brightness" type="range" min="50" max="160" step="1" value="104">
+      <div class="range-ends"><span>Темнее · 50%</span><span>Светлее · 160%</span></div>
+    </div>
+
+    <div class="control">
+      <div class="control-head">
+        <label for="contrast">Контрастность</label>
+        <output class="value" id="contrastValue" for="contrast">109%</output>
+      </div>
+      <input id="contrast" type="range" min="50" max="200" step="1" value="109">
+      <div class="range-ends"><span>Мягче · 50%</span><span>Резче · 200%</span></div>
+    </div>
+
+    <div class="buttons">
+      <button class="action" id="resetBtn" type="button">Сбросить режим</button>
+      <button class="action" id="copyBtn" type="button">Скопировать настройки</button>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <p class="note">Фильтры дня и ночи хранятся отдельно. Переключение режима не стирает настройки другого режима. Скопируй итоговые значения, чтобы перенести их в игру.</p>
+  </section>
+
+  <div class="map-help">Перетаскивай карту · масштабируй колесом или жестом</div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      // Используется тот же CARTO Basemaps key, который уже подключён в прототипе.
+      // Не публикуй этот файл как отдельный проект с чужим ключом; для постоянного использования
+      // ключ должен быть ограничен нужными доменами в настройках CARTO.
+      const CARTO_KEY = 'cb1_5sxg_1_84ab0cb48b6b6c890d7ca3cc';
+      const STYLE_URL = `https://basemaps.cartocdn.com/gl/voyager-nolabels-gl-style/style.json?key=${CARTO_KEY}`;
+
+      const settings = {
+        day: { brightness: 104, contrast: 109 },
+        night: { brightness: 82, contrast: 116 }
+      };
+      let activeMode = 'day';
+
+      const map = new maplibregl.Map({
+        container: 'map',
+        style: STYLE_URL,
+        center: [9.19, 45.4642],
+        zoom: 15.2,
+        pitch: 35,
+        bearing: -12,
+        maxPitch: 65,
+        attributionControl: false,
+        transformRequest: (url) => {
+          if (/cartocdn\.com/.test(url) && !/[?&]key=/.test(url)) {
+            return { url: url + (url.includes('?') ? '&' : '?') + 'key=' + CARTO_KEY };
+          }
+        }
+      });
+
+      map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+      map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>' }), 'bottom-left');
+
+      const byId = (id) => document.getElementById(id);
+      const brightness = byId('brightness');
+      const contrast = byId('contrast');
+      const mapCanvas = () => document.querySelector('#map .maplibregl-canvas');
+
+      function applyFilter() {
+        const canvas = mapCanvas();
+        if (!canvas) return;
+        const s = settings[activeMode];
+        canvas.style.filter = `brightness(${s.brightness / 100}) contrast(${s.contrast / 100})`;
+        byId('brightnessValue').textContent = `${s.brightness}%`;
+        byId('contrastValue').textContent = `${s.contrast}%`;
+        brightness.value = String(s.brightness);
+        contrast.value = String(s.contrast);
+        byId('dayBtn').setAttribute('aria-pressed', String(activeMode === 'day'));
+        byId('nightBtn').setAttribute('aria-pressed', String(activeMode === 'night'));
+        byId('modeDescription').textContent = activeMode === 'day' ? 'Дневные настройки фильтра' : 'Ночные настройки фильтра';
+      }
+
+      function selectMode(mode) {
+        activeMode = mode;
+        applyFilter();
+      }
+
+      brightness.addEventListener('input', () => {
+        settings[activeMode].brightness = Number(brightness.value);
+        applyFilter();
+      });
+      contrast.addEventListener('input', () => {
+        settings[activeMode].contrast = Number(contrast.value);
+        applyFilter();
+      });
+      byId('dayBtn').addEventListener('click', () => selectMode('day'));
+      byId('nightBtn').addEventListener('click', () => selectMode('night'));
+      byId('resetBtn').addEventListener('click', () => {
+        settings[activeMode] = activeMode === 'day'
+          ? { brightness: 100, contrast: 100 }
+          : { brightness: 75, contrast: 115 };
+        applyFilter();
+        byId('status').textContent = 'Настройки текущего режима сброшены.';
+      });
+      byId('copyBtn').addEventListener('click', async () => {
+        const payload = {
+          day: { ...settings.day, brightnessFactor: Number((settings.day.brightness / 100).toFixed(2)), contrastFactor: Number((settings.day.contrast / 100).toFixed(2)) },
+          night: { ...settings.night, brightnessFactor: Number((settings.night.brightness / 100).toFixed(2)), contrastFactor: Number((settings.night.contrast / 100).toFixed(2)) }
+        };
+        const output = JSON.stringify(payload, null, 2);
+        try {
+          await navigator.clipboard.writeText(output);
+          byId('status').textContent = 'Настройки скопированы в буфер обмена.';
+        } catch (error) {
+          const area = document.createElement('textarea');
+          area.value = output;
+          area.style.position = 'fixed'; area.style.opacity = '0';
+          document.body.appendChild(area); area.select();
+          const copied = document.execCommand('copy');
+          area.remove();
+          byId('status').textContent = copied ? 'Настройки скопированы в буфер обмена.' : 'Не удалось скопировать. Попробуй открыть файл через Chrome или Safari.';
+        }
+      });
+
+      map.on('load', applyFilter);
+      map.on('error', (event) => {
+        if (event && event.error) console.warn('Ошибка загрузки карты:', event.error);
+      });
+      window.addEventListener('resize', () => map.resize());
+      applyFilter();
+    })();
+  </script>
+</body>
+</html>
