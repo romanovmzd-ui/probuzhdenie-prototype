@@ -47,8 +47,8 @@
     }
     .maplibregl-map { font: inherit; }
     .maplibregl-canvas { outline: none; }
-    /* Обычный мир: карта светлее и нейтральная. Магическое зрение: темнее и сине-фиолетовая.
-       Фильтр действует только на саму карту, маркеры остаются яркими. */
+    /* Основная карта — CARTO Voyager без подписей. Магическое зрение накладывает
+       сине-фиолетовый фильтр поверх базовой карты; HTML-маркеры остаются яркими. */
     .maplibregl-canvas { filter: none; transition: filter .6s ease; }
     #map.magic .maplibregl-canvas { filter: sepia(.9) hue-rotate(215deg) saturate(2.1) brightness(.85) contrast(1.1); }
     .maplibregl-ctrl-bottom-right { bottom: 354px; }
@@ -277,7 +277,7 @@
       const SUPABASE_URL = 'https://iwvetkitaowpyprxoxxe.supabase.co';
       const SUPABASE_KEY = 'sb_publishable_v_5AJDauG8FLnKj9IuGlKw_GCxBlrub';
       const CARTO_KEY = 'cb1_5sxg_1_84ab0cb48b6b6c890d7ca3cc';
-      const STYLE_URL = `https://basemaps.cartocdn.com/gl/dark-matter-nolabels-gl-style/style.json?key=${CARTO_KEY}`;
+      const STYLE_URL = `https://basemaps.cartocdn.com/gl/voyager-nolabels-gl-style/style.json?key=${CARTO_KEY}`;
       const GLYPHS = { node: '✧', trace: '⌁', rift: '◇' };
       const FALLBACK_OBJECTS = [
         { id: 'node-01', title: 'Узел резонанса', type: 'node', glyph: '✧', north: 24, east: 18, description: 'Небольшое скопление энергии. Здесь можно почувствовать слабую пульсацию скрытого слоя.', reward: 'Фрагмент резонанса' },
@@ -640,74 +640,6 @@
     "accuracy": "#67adff"
   }
 };
-      const nightPaint = new Map();   // исходные тёмные цвета, чтобы вернуть их обратно
-      function paintDay(id, prop, value) {
-        const key = id + '|' + prop;
-        if (!nightPaint.has(key)) nightPaint.set(key, [id, prop, map.getPaintProperty(id, prop)]);
-        map.setPaintProperty(id, prop, value);
-      }
-      // Зелёные зоны берём из актуальных векторных тайлов CARTO (Protomaps v2).
-      // В этой схеме природные территории находятся в source-layer "natural",
-      // городские парки и озеленённые участки — в "landuse".
-      function addGreenLayers() {
-        const layers = map.getStyle().layers || [];
-        const reference = layers.find((l) => l.source && l['source-layer']);
-        if (!reference) return;
-
-        // Подкладываем зелёные полигоны под воду, дороги и здания, чтобы они
-        // не перекрывали важные картографические объекты.
-        const before = layers.find((l) =>
-          ['water', 'physical_line', 'roads', 'transit', 'buildings', 'transportation', 'building'].includes(l['source-layer'])
-        );
-
-        const usesProtomapsV2 = layers.some((l) =>
-          l['source-layer'] === 'buildings' || l['source-layer'] === 'roads'
-        );
-        const naturalFilter = ['any',
-          ['match', ['get', 'natural'], ['wood', 'scrub', 'wetland'], true, false],
-          ['match', ['get', 'landuse'], ['forest', 'meadow'], true, false],
-          ['match', ['get', 'boundary'], ['national_park', 'protected_area'], true, false]
-        ];
-        const landuseFilter = ['any',
-          ['match', ['get', 'leisure'], ['park', 'garden', 'golf_course', 'dog_park', 'playground', 'pitch'], true, false],
-          ['match', ['get', 'landuse'], ['recreation_ground', 'cemetery', 'grass'], true, false]
-        ];
-        const legacyGreenKinds = [
-          'wood', 'forest', 'grass', 'meadow', 'scrub', 'park', 'garden',
-          'cemetery', 'recreation_ground', 'village_green', 'golf_course', 'pitch', 'farmland'
-        ];
-        const legacyFilter = ['any',
-          ['in', ['get', 'class'], ['literal', legacyGreenKinds]],
-          ['in', ['get', 'subclass'], ['literal', legacyGreenKinds]]
-        ];
-        const definitions = usesProtomapsV2 ? [
-          { id: 'day-green-natural', sourceLayer: 'natural', filter: naturalFilter, color: MAP_COLORS.day.forest },
-          { id: 'day-green-landuse', sourceLayer: 'landuse', filter: landuseFilter, color: MAP_COLORS.day.parks }
-        ] : [
-          { id: 'day-green-park', sourceLayer: 'park', filter: null, color: MAP_COLORS.day.parks },
-          { id: 'day-green-landcover', sourceLayer: 'landcover', filter: legacyFilter, color: MAP_COLORS.day.forest },
-          { id: 'day-green-landuse', sourceLayer: 'landuse', filter: legacyFilter, color: MAP_COLORS.day.parks }
-        ];
-
-        definitions.forEach((item) => {
-          if (map.getLayer(item.id)) return;
-          map.addLayer({
-            id: item.id,
-            type: 'fill',
-            source: reference.source,
-            'source-layer': item.sourceLayer,
-            filter: item.filter,
-            minzoom: 10,
-            layout: { visibility: 'none' },
-            paint: {
-              'fill-color': item.color,
-              'fill-opacity': 0.94,
-              'fill-antialias': true
-            }
-          }, before && before.id);
-        });
-      }
-
       // ---------- Время суток (влияет только на цвета обычной карты) ----------
       let clockBase = Date.now(), clockStarted = Date.now(), clockSpeed = 1;
       function gameNow() { return clockBase + (Date.now() - clockStarted) * clockSpeed; }
@@ -762,112 +694,23 @@
         set('--map-player-halo', hexToRgba(player, .20));
         set('--map-player-aura', hexToRgba(player, .80));
       }
-      // Проверяем оба варианта названия слоя зданий в разных схемах CARTO.
-      // Эта функция используется applyTheme() для заливки без видимой обводки.
-      function isBuildingSourceLayer(sourceLayer) {
-        return sourceLayer === 'building' || sourceLayer === 'buildings';
-      }
-
-      function isMajorRoadLayer(layer) {
-        const text = `${layer.id || ''} ${layer['source-layer'] || ''} ${JSON.stringify(layer.filter || [])}`.toLowerCase();
-        return /motorway|trunk|primary|secondary|tertiary/.test(text);
-      }
-      function roadPaletteKey(layer) {
-        const name = `${layer.id || ''} ${layer['source-layer'] || ''}`.toLowerCase();
-        if (/case|casing/.test(name)) return 'roadCasing';
-        if (isMajorRoadLayer(layer)) return 'mainRoad';
-        return 'minorRoad';
-      }
+      // Voyager no-labels остаётся неизменной базовой картой.
+      // Игровое время меняет только цвета игровых эффектов/маркеров,
+      // а магическое зрение накладывается CSS-фильтром на карту.
       function applyTheme() {
         if (!styleLoaded) return;
         try {
           lightLevel = daylight();
           syncPaletteCss();
           if (map.hasImage('star')) map.updateImage('star', makeStarImage());
-          if (magicVisible) {
-            nightPaint.forEach(([id, prop, value]) => {
-              if (map.getLayer(id)) map.setPaintProperty(id, prop, value);
-            });
-            // Обводка зданий отключена в обоих режимах зрения.
-            // В магическом режиме сначала возвращаем исходные цвета CARTO,
-            // затем скрываем штатные контуры зданий.
-            (map.getStyle().layers || []).forEach((l) => {
-              const src = l['source-layer'] || '';
-              if (!isBuildingSourceLayer(src)) return;
-              if (l.type === 'fill') {
-                const fillColor = map.getPaintProperty(l.id, 'fill-color');
-                if (fillColor !== undefined) map.setPaintProperty(l.id, 'fill-outline-color', fillColor);
-              } else if (l.type === 'line') {
-                map.setPaintProperty(l.id, 'line-opacity', 0);
-              }
-            });
-          } else {
-            if (!map.getLayer('day-green-natural') && !map.getLayer('day-green-park')) addGreenLayers();
-
-            map.getStyle().layers.forEach((l) => {
-              const src = l['source-layer'] || '';
-              // Эти игровые слои настраиваем отдельно ниже и не перекрашиваем как элементы базовой карты.
-              if (l.id.startsWith('day-') || /^(accuracy|reach)/.test(l.id)) return;
-
-              if (l.type === 'background') {
-                paintDay(l.id, 'background-color', paletteColor('terrain'));
-              } else if (l.type === 'fill') {
-                let color = paletteColor('terrain');
-                if (/water/.test(src)) color = paletteColor('water');
-                else if (isBuildingSourceLayer(src)) color = paletteColor('buildingFill');
-                else if (/^(roads|transportation)$/.test(src)) color = paletteColor(roadPaletteKey(l));
-                paintDay(l.id, 'fill-color', color);
-                if (isBuildingSourceLayer(src)) {
-                  // Контур заливки совпадает с заливкой: видимой обводки нет.
-                  // Это также убирает тонкую кайму на стыках полигонов.
-                  paintDay(l.id, 'fill-outline-color', paletteColor('buildingFill'));
-                }
-              } else if (l.type === 'line') {
-                const name = `${l.id} ${src}`.toLowerCase();
-                if (isBuildingSourceLayer(src)) {
-                  // Скрываем линейные контуры зданий в обычном режиме.
-                  // Исходная видимость восстанавливается в магическом режиме.
-                  paintDay(l.id, 'line-opacity', 0);
-                } else if (/water/.test(name)) {
-                  paintDay(l.id, 'line-color', paletteColor('water'));
-                } else if (/rail/.test(name)) {
-                  paintDay(l.id, 'line-color', paletteColor('rail'));
-                } else if (/case|casing/.test(name)) {
-                  paintDay(l.id, 'line-color', paletteColor('roadCasing'));
-                } else if (/roads|transportation/.test(name)) {
-                  paintDay(l.id, 'line-color', paletteColor(roadPaletteKey(l)));
-                } else if (/boundary|admin/.test(name)) {
-                  paintDay(l.id, 'line-color', paletteColor('otherLines'));
-                } else {
-                  paintDay(l.id, 'line-color', paletteColor('otherLines'));
-                }
-              }
-            });
-
-            // Цвета пользовательских слоёв зелёных территорий.
-            const greenColors = [
-              ['day-green-natural', paletteColor('forest')],
-              ['day-green-landcover', paletteColor('forest')],
-              ['day-green-landuse', paletteColor('parks')],
-              ['day-green-park', paletteColor('parks')]
-            ];
-            greenColors.forEach(([id, color]) => {
-              if (map.getLayer(id)) map.setPaintProperty(id, 'fill-color', color);
-            });
-
-          }
-          // Цвет круга точности GPS зависит от дневной/ночной палитры в обоих режимах зрения.
           if (map.getLayer('accuracy-fill')) {
             map.setPaintProperty('accuracy-fill', 'fill-color', paletteColor('accuracy'));
           }
           if (map.getLayer('accuracy-line')) {
             map.setPaintProperty('accuracy-line', 'line-color', paletteColor('accuracy'));
           }
-          map.getStyle().layers.filter((l) => l.id.startsWith('day-')).forEach((l) => {
-            map.setLayoutProperty(l.id, 'visibility', magicVisible ? 'none' : 'visible');
-          });
         } catch (e) {
-          console.warn('Не удалось сменить цвета карты', e);
+          console.warn('Не удалось обновить игровые цвета', e);
         }
       }
       map.on('load', () => {
@@ -1401,11 +1244,11 @@
         $('timePhase').textContent = level > 0.95 ? 'день' : (level < 0.05 ? 'ночь' : 'сумерки');
         if (!sliderHeld) $('timeSlider').value = d.getHours() * 60 + d.getMinutes();
         document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === clockSpeed));
-        $('timeNote').textContent = magicVisible ? 'Цвета меняются на обычной карте. Выключите магическое зрение, чтобы увидеть.' : '';
+        $('timeNote').textContent = 'Базовая карта CARTO Voyager остаётся неизменной; игровое время влияет на цвета игровых эффектов.';
       }
       function tickClock() {
         renderClock();
-        if (!magicVisible && Math.abs(daylight() - lightLevel) > 0.005) applyTheme();
+        if (Math.abs(daylight() - lightLevel) > 0.005) applyTheme();
       }
       $('timeBtn').addEventListener('click', () => { $('timePanel').classList.toggle('open'); renderClock(); });
       $('timeClose').addEventListener('click', () => $('timePanel').classList.remove('open'));
