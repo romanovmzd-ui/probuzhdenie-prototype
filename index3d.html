@@ -128,7 +128,7 @@
     .bottom-panel.collapsed .toolbar { margin-top: 8px; }
     .bottom-panel.collapsed #magicBtn { flex: 1; }
     @media (max-width: 699px) { .maplibregl-ctrl-bottom-right { bottom: calc(var(--panel-h, 344px) + 20px); } .legend { display: none; } }
-    .time-panel { display: none; position: absolute; z-index: 600; right: 12px; top: calc(max(10px, env(safe-area-inset-top)) + 150px); width: min(280px, calc(100vw - 24px)); box-sizing: border-box; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: rgba(10,16,30,.94); color: var(--text); box-shadow: 0 12px 36px #0008; }
+    .time-panel { display: none; position: absolute; z-index: 600; right: 12px; top: calc(max(10px, env(safe-area-inset-top)) + 150px); width: min(280px, calc(100vw - 24px)); max-height: 60vh; overflow-y: auto; box-sizing: border-box; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: rgba(10,16,30,.94); color: var(--text); box-shadow: 0 12px 36px #0008; }
     .time-panel.open { display: block; }
     .time-head { display: flex; align-items: center; gap: 10px; }
     .time-head b { font-size: 24px; font-variant-numeric: tabular-nums; }
@@ -201,8 +201,10 @@
       <button type="button" data-speed="100">×100</button>
       <button type="button" id="timeNow">Сейчас</button>
     </div>
-    <div class="time-note">Контраст: <b id="contrastValue">190%</b></div>
-    <input id="contrastSlider" type="range" min="100" max="190" step="5" value="190" aria-label="Контраст">
+    <div class="time-note">Насыщенность: <b id="satValue">190%</b></div>
+    <input id="satSlider" type="range" min="100" max="190" step="5" value="190" aria-label="Насыщенность">
+    <div class="time-note">Осветление ночи: <b id="liftValue">25%</b></div>
+    <input id="liftSlider" type="range" min="0" max="60" step="5" value="25" aria-label="Осветление ночи">
     <div class="time-note" id="timeNote"></div>
   </section>
 
@@ -601,10 +603,10 @@
       let lightLevel = 1;
       // ---------- Обычная карта: CARTO Voyager без подписей, усиленный контраст ----------
       const VOYAGER_URL = `https://basemaps.cartocdn.com/gl/voyager-nolabels-gl-style/style.json?key=${CARTO_KEY}`;
-      let contrast = 1.9;
+      let saturation = 1.9;
+      let nightLift = 0.25;     // насколько ночь высветлена в сторону дня (0 = самая тёмная)
       let baseLayers = [];      // слои тёмной темы и их исходная видимость
       let dayLayers = null;     // слои Voyager: [{ id, paint, night }]
-      let dayBg = [251, 248, 243];
       let dayLoading = false;
       const colorCtx = document.createElement('canvas').getContext('2d');
       function parseColor(text) {
@@ -627,9 +629,10 @@
       }
       function themeColor(layer, text) {
         const c = parseColor(text);
-        const day = [0, 1, 2].map((i) => Math.max(0, Math.min(255, dayBg[i] + (c[i] - dayBg[i]) * contrast)));
+        const gray = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];   // такой же по яркости серый
+        const day = [0, 1, 2].map((i) => Math.max(0, Math.min(255, gray + (c[i] - gray) * saturation)));
         const night = nightColor(layer, c);
-        const out = [0, 1, 2].map((i) => Math.round(night[i] + (day[i] - night[i]) * lightLevel));
+        const out = [0, 1, 2].map((i) => Math.round(night[i] + (day[i] - night[i]) * (nightLift + (1 - nightLift) * lightLevel)));
         return `rgba(${out[0]},${out[1]},${out[2]},${c[3] === undefined ? 1 : c[3]})`;
       }
       // цвет может быть одной строкой или правилом, зависящим от масштаба: обходим всё
@@ -646,8 +649,6 @@
           const res = await fetch(VOYAGER_URL);
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const style = await res.json();
-          const bg = style.layers.find((l) => l.type === 'background');
-          if (bg && typeof bg.paint['background-color'] === 'string') dayBg = parseColor(bg.paint['background-color']);
           Object.entries(style.sources).forEach(([id, src]) => { if (!map.getSource(id)) map.addSource(id, src); });
           const added = [];
           style.layers.filter((l) => ['background', 'fill', 'line'].includes(l.type)).forEach((l) => {
@@ -936,7 +937,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 36';
+      const BUILD = 'сборка 37';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1233,9 +1234,14 @@
       document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => { setClock(gameNow(), Number(b.dataset.speed)); tickClock(); }));
       $('timeNow').addEventListener('click', () => { setClock(Date.now(), 1); tickClock(); });
       window.setInterval(tickClock, 500);
-      $('contrastSlider').addEventListener('input', () => {
-        contrast = Number($('contrastSlider').value) / 100;
-        $('contrastValue').textContent = $('contrastSlider').value + '%';
+      $('satSlider').addEventListener('input', () => {
+        saturation = Number($('satSlider').value) / 100;
+        $('satValue').textContent = $('satSlider').value + '%';
+        if (!magicVisible) applyTheme();
+      });
+      $('liftSlider').addEventListener('input', () => {
+        nightLift = Number($('liftSlider').value) / 100;
+        $('liftValue').textContent = $('liftSlider').value + '%';
         if (!magicVisible) applyTheme();
       });
 
