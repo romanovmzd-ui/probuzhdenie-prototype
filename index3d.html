@@ -762,6 +762,12 @@
         set('--map-player-halo', hexToRgba(player, .20));
         set('--map-player-aura', hexToRgba(player, .80));
       }
+      // Проверяем оба варианта названия слоя зданий в разных схемах CARTO.
+      // Эта функция используется applyTheme() для заливки без видимой обводки.
+      function isBuildingSourceLayer(sourceLayer) {
+        return sourceLayer === 'building' || sourceLayer === 'buildings';
+      }
+
       function isMajorRoadLayer(layer) {
         const text = `${layer.id || ''} ${layer['source-layer'] || ''} ${JSON.stringify(layer.filter || [])}`.toLowerCase();
         return /motorway|trunk|primary|secondary|tertiary/.test(text);
@@ -781,6 +787,19 @@
           if (magicVisible) {
             nightPaint.forEach(([id, prop, value]) => {
               if (map.getLayer(id)) map.setPaintProperty(id, prop, value);
+            });
+            // Обводка зданий отключена в обоих режимах зрения.
+            // В магическом режиме сначала возвращаем исходные цвета CARTO,
+            // затем скрываем штатные контуры зданий.
+            (map.getStyle().layers || []).forEach((l) => {
+              const src = l['source-layer'] || '';
+              if (!isBuildingSourceLayer(src)) return;
+              if (l.type === 'fill') {
+                const fillColor = map.getPaintProperty(l.id, 'fill-color');
+                if (fillColor !== undefined) map.setPaintProperty(l.id, 'fill-outline-color', fillColor);
+              } else if (l.type === 'line') {
+                map.setPaintProperty(l.id, 'line-opacity', 0);
+              }
             });
           } else {
             if (!map.getLayer('day-green-natural') && !map.getLayer('day-green-park')) addGreenLayers();
