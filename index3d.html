@@ -128,6 +128,17 @@
     .bottom-panel.collapsed .toolbar { margin-top: 8px; }
     .bottom-panel.collapsed #magicBtn { flex: 1; }
     @media (max-width: 699px) { .maplibregl-ctrl-bottom-right { bottom: calc(var(--panel-h, 344px) + 20px); } .legend { display: none; } }
+    .time-panel { display: none; position: absolute; z-index: 600; right: 12px; top: calc(max(10px, env(safe-area-inset-top)) + 150px); width: min(280px, calc(100vw - 24px)); box-sizing: border-box; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: rgba(10,16,30,.94); color: var(--text); box-shadow: 0 12px 36px #0008; }
+    .time-panel.open { display: block; }
+    .time-head { display: flex; align-items: center; gap: 10px; }
+    .time-head b { font-size: 24px; font-variant-numeric: tabular-nums; }
+    .time-head span { flex: 1; color: var(--muted); font-size: 12px; }
+    .time-head button { padding: 7px 10px; }
+    .time-panel input { width: 100%; margin: 10px 0; }
+    .time-row { display: flex; gap: 6px; }
+    .time-row button { flex: 1; padding: 9px 4px; }
+    .time-row button.active { background: #2f5f96; border-color: #9ccaff; }
+    .time-note { margin-top: 8px; color: var(--muted); font-size: 11px; line-height: 1.4; }
   </style>
 </head>
 <body>
@@ -148,6 +159,7 @@
     <div class="top-actions">
       <button class="primary" id="locateBtn">◎ Моё местоположение</button>
       <button id="demoBtn">Тестовая позиция</button>
+      <button id="timeBtn" type="button">🕒 Время</button>
       <button id="accountBtn">👤 Войти</button>
     </div>
   </header>
@@ -180,6 +192,18 @@
     <div class="footer-note">Высоты: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles (Mapzen, AWS)</a></div>
     <div class="footer-note" id="syncNote">Не выполнен вход</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
+  </section>
+
+  <section class="time-panel" id="timePanel">
+    <div class="time-head"><b id="timeValue">--:--</b><span id="timePhase"></span><button id="timeClose" type="button">✕</button></div>
+    <input id="timeSlider" type="range" min="0" max="1439" step="5" aria-label="Время суток">
+    <div class="time-row">
+      <button type="button" data-speed="1">×1</button>
+      <button type="button" data-speed="10">×10</button>
+      <button type="button" data-speed="100">×100</button>
+      <button type="button" id="timeNow">Сейчас</button>
+    </div>
+    <div class="time-note" id="timeNote"></div>
   </section>
 
   <div class="sheet-backdrop" id="backdrop"></div>
@@ -632,32 +656,60 @@
         }
       }
       window.setInterval(loadGreen, 1500);
+      // ---------- Время суток (влияет только на цвета обычной карты) ----------
+      let clockBase = Date.now(), clockStarted = Date.now(), clockSpeed = 1;
+      function gameNow() { return clockBase + (Date.now() - clockStarted) * clockSpeed; }
+      function setClock(ms, speed) { clockBase = ms; clockStarted = Date.now(); clockSpeed = speed; }
+      // высота солнца над горизонтом в градусах
+      function sunHeight(ms, lat, lon) {
+        const r = Math.PI / 180, n = ms / 86400000 - 10957.5;
+        const g = (357.528 + 0.9856003 * n) * r;
+        const lam = (280.46 + 0.9856474 * n + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r;
+        const eps = 23.439 * r;
+        const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+        const dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+        const h = (280.46061837 + 360.98564736629 * n + lon) * r - ra;
+        return Math.asin(Math.sin(lat * r) * Math.sin(dec) + Math.cos(lat * r) * Math.cos(dec) * Math.cos(h)) / r;
+      }
+      // 0 = ночь, 1 = день; между ними плавные сумерки
+      function daylight() {
+        const here = playerPosition || { lat: 45.4642, lon: 9.19 };
+        const t = Math.max(0, Math.min(1, (sunHeight(gameNow(), here.lat, here.lon) + 8) / 16));
+        return t * t * (3 - 2 * t);
+      }
+      let lightLevel = 1;
+      function shade(day, night) {
+        const part = (c, i) => parseInt(c.slice(1 + i * 2, 3 + i * 2), 16);
+        return '#' + [0, 1, 2].map((i) => Math.round(part(night, i) + (part(day, i) - part(night, i)) * lightLevel).toString(16).padStart(2, '0')).join('');
+      }
       function applyTheme() {
         if (!styleLoaded) return;
         try {
           if (magicVisible) {
             nightPaint.forEach(([id, prop, value]) => map.setPaintProperty(id, prop, value));
           } else {
+            lightLevel = daylight();
             if (!map.getLayer('day-green-park')) addGreenLayers();
             map.getStyle().layers.forEach((l) => {
               const src = l['source-layer'] || '';
               if (l.id.startsWith('day-')) return;
-              if (l.type === 'background') paintDay(l.id, 'background-color', '#c2e2bd');
-              else if (l.id === 'buildings-3d') paintDay(l.id, 'fill-extrusion-color', '#fbfbf8');
+              if (l.type === 'background') paintDay(l.id, 'background-color', shade('#c2e2bd', '#1f332f'));
+              else if (l.id === 'buildings-3d') paintDay(l.id, 'fill-extrusion-color', shade('#fbfbf8', '#4b5469'));
               else if (l.type === 'fill') {
-                const color = /water/.test(src) ? '#9ccff2' : src === 'building' ? '#ffffff' : src === 'transportation' ? '#ffffff' : '#c2e2bd';
+                const color = /water/.test(src) ? shade('#9ccff2', '#152e4c') : src === 'building' ? shade('#ffffff', '#4b5469') : src === 'transportation' ? shade('#ffffff', '#666b78') : shade('#c2e2bd', '#1f332f');
                 paintDay(l.id, 'fill-color', color);
-                if (src === 'building') paintDay(l.id, 'fill-outline-color', '#b9bcc2');
+                if (src === 'building') paintDay(l.id, 'fill-outline-color', shade('#b9bcc2', '#2c3344'));
               } else if (l.type === 'line') {
                 // красим все линии карты, как бы они ни назывались; свои круги вокруг игрока не трогаем
                 if (/^(accuracy|reach)/.test(l.id)) return;
                 const name = l.id + ' ' + src;
-                if (/water/.test(name)) paintDay(l.id, 'line-color', '#9ccff2');
+                if (/water/.test(name)) paintDay(l.id, 'line-color', shade('#9ccff2', '#152e4c'));
                 else if (/boundary|admin/.test(name)) return;
-                else paintDay(l.id, 'line-color', /rail/.test(name) ? '#a8a8ad' : /case/.test(name) ? '#b7b3a6' : '#f4f0e4');
+                else paintDay(l.id, 'line-color', /rail/.test(name) ? shade('#a8a8ad', '#4a4d57') : /case/.test(name) ? shade('#b7b3a6', '#2b3038') : shade('#f4f0e4', '#666b78'));
               }
             });
           }
+          if (!magicVisible) map.getStyle().layers.filter((l) => l.id.startsWith('day-')).forEach((l) => map.setPaintProperty(l.id, 'fill-color', shade('#9fd09a', '#1c3a2b')));
           map.getStyle().layers.filter((l) => l.id.startsWith('day-')).forEach((l) => map.setLayoutProperty(l.id, 'visibility', magicVisible ? 'none' : 'visible'));
         } catch (e) { console.warn('Не удалось сменить цвета карты', e); }
       }
@@ -929,7 +981,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 34';
+      const BUILD = 'сборка 35';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1211,6 +1263,34 @@
         map.setTerrain(terrainOn ? { source: 'dem', exaggeration: 1.5 } : null);
         $('terrainBtn').textContent = terrainOn ? '⛰ Рельеф: ВКЛ' : '⛰ Рельеф: ВЫКЛ';
       });
+
+      // Меню времени (для тестирования)
+      let sliderHeld = false;
+      function renderClock() {
+        const d = new Date(gameNow()), level = daylight();
+        $('timeValue').textContent = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        $('timePhase').textContent = level > 0.95 ? 'день' : (level < 0.05 ? 'ночь' : 'сумерки');
+        if (!sliderHeld) $('timeSlider').value = d.getHours() * 60 + d.getMinutes();
+        document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === clockSpeed));
+        $('timeNote').textContent = magicVisible ? 'Цвета меняются на обычной карте. Выключите магическое зрение, чтобы увидеть.' : '';
+      }
+      function tickClock() {
+        renderClock();
+        if (!magicVisible && Math.abs(daylight() - lightLevel) > 0.005) applyTheme();
+      }
+      $('timeBtn').addEventListener('click', () => { $('timePanel').classList.toggle('open'); renderClock(); });
+      $('timeClose').addEventListener('click', () => $('timePanel').classList.remove('open'));
+      $('timeSlider').addEventListener('input', () => {
+        sliderHeld = true;
+        const minutes = Number($('timeSlider').value), d = new Date(gameNow());
+        d.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+        setClock(d.getTime(), clockSpeed);
+        tickClock();
+      });
+      ['change', 'pointerup', 'pointercancel'].forEach((name) => $('timeSlider').addEventListener(name, () => { sliderHeld = false; }));
+      document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => { setClock(gameNow(), Number(b.dataset.speed)); tickClock(); }));
+      $('timeNow').addEventListener('click', () => { setClock(Date.now(), 1); tickClock(); });
+      window.setInterval(tickClock, 500);
 
       $('welcomeBuild').textContent = 'Версия 0.3 · ' + BUILD;
       showWelcome('');
