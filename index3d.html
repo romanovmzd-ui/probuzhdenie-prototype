@@ -172,10 +172,12 @@
     </div>
     <div class="toolbar">
       <button class="primary" id="magicBtn">◉ Магическое зрение: ВКЛ</button>
+      <button id="terrainBtn" type="button">⛰ Рельеф: ВЫКЛ</button>
       <button id="resetBtn">Сбросить тест</button>
     </div>
     <div class="hint" id="mainHint">Нажмите на сгусток эмоций ближе 50 м, чтобы обратить его и получить ману.</div>
     <div class="footer-note" id="guardNote"></div>
+    <div class="footer-note">Высоты: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles (Mapzen, AWS)</a></div>
     <div class="footer-note" id="syncNote">Не выполнен вход</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
   </section>
@@ -820,7 +822,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 26';
+      const BUILD = 'сборка 27';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1089,6 +1091,19 @@
       $('panelToggle').addEventListener('click', () => setPanel(!$('mainPanel').classList.contains('collapsed')));
       setPanel(window.innerWidth < 700);   // на телефоне сразу свёрнуто
       if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--panel-h', $('mainPanel').offsetHeight + 'px')).observe($('mainPanel'));
+
+      // Рельеф: высоты подгружаются только после включения кнопки
+      let terrainOn = false;
+      $('terrainBtn').addEventListener('click', () => {
+        if (!styleLoaded) { toast('Карта ещё загружается.'); return; }
+        terrainOn = !terrainOn;
+        if (terrainOn && !map.getSource('dem')) {
+          map.addSource('dem', { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 14,
+            tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'] });
+        }
+        map.setTerrain(terrainOn ? { source: 'dem', exaggeration: 1.5 } : null);
+        $('terrainBtn').textContent = terrainOn ? '⛰ Рельеф: ВКЛ' : '⛰ Рельеф: ВЫКЛ';
+      });
 
       $('welcomeBuild').textContent = 'Версия 0.3 · ' + BUILD;
       showWelcome('');
