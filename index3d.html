@@ -573,7 +573,65 @@
           if (filter) layer.filter = filter;
           map.addLayer(layer, before && before.id);
         });
+        map.addSource('osm-green', { type: 'geojson', data: EMPTY_FC });
+        map.addLayer({ id: 'day-green-osm', type: 'fill', source: 'osm-green', layout: { visibility: 'none' }, paint: { 'fill-color': '#b5dc9c' } }, before && before.id);
+        drawGreen();
       }
+      // Зелёные зоны берём напрямую из OpenStreetMap: те же участки, где загружены дороги
+      const greenShapes = new Map(), greenAsked = new Set();
+      // соединяет куски границы большого парка в замкнутые контуры
+      function joinRings(parts) {
+        const rings = [], same = (a, b) => a[0] === b[0] && a[1] === b[1];
+        while (parts.length) {
+          let ring = parts.pop();
+          for (let added = true; added && !same(ring[0], ring[ring.length - 1]);) {
+            added = false;
+            for (let i = 0; i < parts.length; i++) {
+              const end = ring[ring.length - 1], part = parts[i];
+              if (same(part[0], end)) ring = ring.concat(part.slice(1));
+              else if (same(part[part.length - 1], end)) ring = ring.concat(part.slice(0, -1).reverse());
+              else continue;
+              parts.splice(i, 1); added = true; break;
+            }
+          }
+          if (ring.length > 3 && same(ring[0], ring[ring.length - 1])) rings.push(ring);
+        }
+        return rings;
+      }
+      function drawGreen() {
+        const src = map.getSource('osm-green');
+        if (src) src.setData({ type: 'FeatureCollection', features: Array.from(greenShapes.values()) });
+      }
+      let greenBusy = false;
+      async function loadGreen() {
+        if (greenBusy || magicVisible) return;
+        const next = Array.from(roadTiles.keys()).find((k) => !greenAsked.has(k));
+        if (!next) return;
+        greenBusy = true; greenAsked.add(next);
+        const [tx, ty] = next.split('_').map(Number);
+        const box = `(${ty * ROAD_TILE},${tx * ROAD_TILE},${(ty + 1) * ROAD_TILE},${(tx + 1) * ROAD_TILE})`;
+        const tags = ['["leisure"~"^(park|garden|pitch|golf_course|nature_reserve)$"]', '["landuse"~"^(grass|forest|meadow|recreation_ground|village_green|cemetery)$"]', '["natural"~"^(wood|grassland|scrub)$"]'];
+        const query = '[out:json][timeout:25];(' + tags.map((t) => 'way' + t + box + ';relation' + t + box + ';').join('') + ');out geom;';
+        try {
+          const res = await fetch(OVERPASS[0], { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query) })
+            .then((r) => (r.ok ? r : fetch(OVERPASS[1] + '?data=' + encodeURIComponent(query))));
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const json = await res.json();
+          (json.elements || []).forEach((el) => {
+            const line = (g) => g.filter(Boolean).map((q) => [q.lon, q.lat]);
+            const parts = el.type === 'way' ? [line(el.geometry || [])] : (el.members || []).filter((m) => m.role === 'outer' && m.geometry).map((m) => line(m.geometry));
+            const rings = joinRings(parts.filter((q) => q.length > 1));
+            if (rings.length) greenShapes.set(el.type + el.id, { type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: rings.map((r) => [r]) } });
+          });
+          drawGreen();
+        } catch (e) {
+          console.warn('Зелень не загрузилась', e);
+          window.setTimeout(() => greenAsked.delete(next), 30000);   // попробуем ещё раз позже
+        } finally {
+          greenBusy = false;
+        }
+      }
+      window.setInterval(loadGreen, 1500);
       function applyTheme() {
         if (!styleLoaded) return;
         try {
@@ -596,7 +654,7 @@
               }
             });
           }
-          ['park', 'landcover', 'landuse'].forEach((n) => { if (map.getLayer('day-green-' + n)) map.setLayoutProperty('day-green-' + n, 'visibility', magicVisible ? 'none' : 'visible'); });
+          ['park', 'landcover', 'landuse', 'osm'].forEach((n) => { if (map.getLayer('day-green-' + n)) map.setLayoutProperty('day-green-' + n, 'visibility', magicVisible ? 'none' : 'visible'); });
         } catch (e) { console.warn('Не удалось сменить цвета карты', e); }
       }
       function add3DBuildings() {
@@ -867,7 +925,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 29';
+      const BUILD = 'сборка 30';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
