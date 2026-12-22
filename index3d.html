@@ -20,6 +20,23 @@
       --violet: #ba8cff;
       --green: #83e0bb;
       --danger: #ff9a9a;
+      --map-node: #3975bc;
+      --map-node-glow: #a8d7ff;
+      --map-node-halo: rgba(168,215,255,.13);
+      --map-node-aura: rgba(168,215,255,.75);
+      --map-trace: #895ac0;
+      --map-trace-glow: #e1c4ff;
+      --map-trace-halo: rgba(225,196,255,.13);
+      --map-trace-aura: rgba(225,196,255,.70);
+      --map-rift: #bd674e;
+      --map-rift-glow: #ffd4b3;
+      --map-rift-halo: rgba(255,212,179,.13);
+      --map-rift-aura: rgba(255,212,179,.65);
+      --map-emotion: #ffffff;
+      --map-emotion-outline: #555c6b;
+      --map-player: #4b9fff;
+      --map-player-halo: rgba(75,159,255,.20);
+      --map-player-aura: rgba(75,159,255,.80);
     }
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
@@ -94,14 +111,14 @@
     .node-icon { background: transparent; border: 0; }
     .node-core {
       width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%;
-      border: 1px solid rgba(210,230,255,.8); color: #fff; font-size: 17px; font-weight: 800;
-      background: radial-gradient(circle at 35% 30%, #a8d7ff, #3975bc 48%, #182e5d 78%);
-      box-shadow: 0 0 0 5px rgba(100,166,255,.13), 0 0 22px rgba(88,157,255,.75);
+      border: 1px solid var(--map-node-glow); color: #fff; font-size: 17px; font-weight: 800;
+      background: radial-gradient(circle at 35% 30%, var(--map-node-glow), var(--map-node) 48%, #182e5d 78%);
+      box-shadow: 0 0 0 5px var(--map-node-halo), 0 0 22px var(--map-node-aura);
     }
-    .node-core.trace { background: radial-gradient(circle at 35% 30%, #e1c4ff, #895ac0 52%, #392451 80%); box-shadow: 0 0 0 5px rgba(186,140,255,.13), 0 0 22px rgba(186,140,255,.7); }
-    .node-core.rift { background: radial-gradient(circle at 35% 30%, #ffd4b3, #bd674e 52%, #542d40 80%); box-shadow: 0 0 0 5px rgba(255,154,120,.13), 0 0 22px rgba(255,140,110,.65); }
+    .node-core.trace { border-color: var(--map-trace-glow); background: radial-gradient(circle at 35% 30%, var(--map-trace-glow), var(--map-trace) 52%, #392451 80%); box-shadow: 0 0 0 5px var(--map-trace-halo), 0 0 22px var(--map-trace-aura); }
+    .node-core.rift { border-color: var(--map-rift-glow); background: radial-gradient(circle at 35% 30%, var(--map-rift-glow), var(--map-rift) 52%, #542d40 80%); box-shadow: 0 0 0 5px var(--map-rift-halo), 0 0 22px var(--map-rift-aura); }
     .node-core.found { filter: grayscale(.8); opacity: .62; box-shadow: 0 0 0 4px rgba(190,205,225,.09); }
-    .player-dot { width: 18px; height: 18px; border: 3px solid white; border-radius: 50%; background: #4b9fff; box-shadow: 0 0 0 8px #4b9fff33, 0 0 22px #4b9fff; }
+    .player-dot { width: 18px; height: 18px; border: 3px solid white; border-radius: 50%; background: var(--map-player); box-shadow: 0 0 0 8px var(--map-player-halo), 0 0 22px var(--map-player-aura); }
     .legend { position: absolute; z-index: 450; right: 12px; bottom: 268px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px; background: rgba(10,16,30,.82); color: #d7e3f5; font-size: 10px; line-height: 1.7; pointer-events: none; }
     .legend span { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
     .toast { position: absolute; z-index: 900; top: 50%; left: 50%; transform: translate(-50%,-50%); display: none; max-width: 84vw; padding: 12px 15px; border: 1px solid var(--line); border-radius: 13px; background: #101b31f2; color: white; text-align: center; font-size: 12px; box-shadow: 0 12px 35px #0009; }
@@ -167,10 +184,10 @@
   <div class="status" id="status"><strong>Демо-режим</strong><br>Карта загружена. Определите GPS или включите тестовую позицию.</div>
 
   <div class="legend">
-    <div><span style="background:#69b8ff"></span>Магический узел</div>
-    <div><span style="background:#bd91ff"></span>След</div>
-    <div><span style="background:#ff9b78"></span>Разлом</div>
-    <div><span style="background:#ffffff"></span>Эмоция</div>
+    <div><span style="background:var(--map-node)"></span>Магический узел</div>
+    <div><span style="background:var(--map-trace)"></span>След</div>
+    <div><span style="background:var(--map-rift)"></span>Разлом</div>
+    <div><span style="background:var(--map-emotion)"></span>Эмоция</div>
   </div>
 
   <section class="bottom-panel" id="mainPanel">
@@ -528,7 +545,7 @@
         c.width = c.height = size;
         const g = c.getContext('2d'), m = size / 2;
         const grad = g.createRadialGradient(m, m, 0, m, m, m);
-        grad.addColorStop(0, 'rgba(255,255,255,0.8)');
+        grad.addColorStop(0, hexToRgba(paletteColor('emotion'), 0.8));
         grad.addColorStop(1, 'rgba(200,205,215,0)');
         g.fillStyle = grad; g.fillRect(0, 0, size, size);
         g.beginPath();
@@ -537,8 +554,8 @@
           if (a === 0) g.moveTo(x, y); else g.lineTo(x, y);
         }
         g.lineCap = 'round';
-        g.strokeStyle = '#555c6b'; g.lineWidth = 8; g.stroke();
-        g.strokeStyle = '#ffffff'; g.lineWidth = 4.5; g.stroke();
+        g.strokeStyle = paletteColor('emotionOutline'); g.lineWidth = 8; g.stroke();
+        g.strokeStyle = paletteColor('emotion'); g.lineWidth = 4.5; g.stroke();
         return g.getImageData(0, 0, size, size);
       }
       // раз в 10 секунд: появляются новые сгустки, старые уходят
@@ -575,8 +592,56 @@
         toast(`${side === 'light' ? 'Обращено к Свету' : 'Обращено к Тьме'}: +${gain} маны`);
       }
 
-      // Объёмные дома: используем слой зданий из самого стиля, если он есть. Если нет, просто ничего не добавится.
-      // ---------- Дневной вид карты (магическое зрение выключено) ----------
+      // Палитра карты из пользовательского файла probuzhdenie-map-palette.json.
+      // Все цвета обычного мира собраны здесь: day = день, night = ночь.
+      const MAP_COLORS = {
+  "day": {
+    "terrain": "#8ecd7e",
+    "forest": "#72b57e",
+    "parks": "#b0e58a",
+    "water": "#72b9e9",
+    "buildingFill": "#e8e8e8",
+    "buildingOutline": "#669254",
+    "roadCasing": "#b7b3a6",
+    "mainRoad": "#ffffff",
+    "minorRoad": "#f4f0e4",
+    "rail": "#fb746a",
+    "otherLines": "#f4f0e4",
+    "node": "#3975bc",
+    "nodeGlow": "#a8d7ff",
+    "trace": "#895ac0",
+    "traceGlow": "#e1c4ff",
+    "rift": "#bd674e",
+    "riftGlow": "#ffd4b3",
+    "emotion": "#ffffff",
+    "emotionOutline": "#555c6b",
+    "player": "#4b9fff",
+    "accuracy": "#ffffff"
+  },
+  "night": {
+    "terrain": "#1f552f",
+    "forest": "#134426",
+    "parks": "#3c6757",
+    "water": "#152e4c",
+    "buildingFill": "#67675f",
+    "buildingOutline": "#404040",
+    "roadCasing": "#969696",
+    "mainRoad": "#666b78",
+    "minorRoad": "#666b78",
+    "rail": "#7c2727",
+    "otherLines": "#666b78",
+    "node": "#3975bc",
+    "nodeGlow": "#a8d7ff",
+    "trace": "#895ac0",
+    "traceGlow": "#e1c4ff",
+    "rift": "#bd674e",
+    "riftGlow": "#ffd4b3",
+    "emotion": "#ffffff",
+    "emotionOutline": "#555c6b",
+    "player": "#4b9fff",
+    "accuracy": "#67adff"
+  }
+};
       const nightPaint = new Map();   // исходные тёмные цвета, чтобы вернуть их обратно
       function paintDay(id, prop, value) {
         const key = id + '|' + prop;
@@ -618,12 +683,12 @@
           ['in', ['get', 'subclass'], ['literal', legacyGreenKinds]]
         ];
         const definitions = usesProtomapsV2 ? [
-          { id: 'day-green-natural', sourceLayer: 'natural', filter: naturalFilter, color: '#91d879' },
-          { id: 'day-green-landuse', sourceLayer: 'landuse', filter: landuseFilter, color: '#a4e58a' }
+          { id: 'day-green-natural', sourceLayer: 'natural', filter: naturalFilter, color: MAP_COLORS.day.forest },
+          { id: 'day-green-landuse', sourceLayer: 'landuse', filter: landuseFilter, color: MAP_COLORS.day.parks }
         ] : [
-          { id: 'day-green-park', sourceLayer: 'park', filter: null, color: '#a4e58a' },
-          { id: 'day-green-landcover', sourceLayer: 'landcover', filter: legacyFilter, color: '#91d879' },
-          { id: 'day-green-landuse', sourceLayer: 'landuse', filter: legacyFilter, color: '#a4e58a' }
+          { id: 'day-green-park', sourceLayer: 'park', filter: null, color: MAP_COLORS.day.parks },
+          { id: 'day-green-landcover', sourceLayer: 'landcover', filter: legacyFilter, color: MAP_COLORS.day.forest },
+          { id: 'day-green-landuse', sourceLayer: 'landuse', filter: legacyFilter, color: MAP_COLORS.day.parks }
         ];
 
         definitions.forEach((item) => {
@@ -669,7 +734,7 @@
           'source-layer': building['source-layer'],
           layout: { visibility: 'none', 'line-join': 'round', 'line-cap': 'round' },
           paint: {
-            'line-color': '#858c96',
+            'line-color': MAP_COLORS.day.buildingOutline,
             'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1.7, 17, 2.8, 19, 3.5],
             'line-opacity': 1
           }
@@ -701,51 +766,133 @@
         const part = (c, i) => parseInt(c.slice(1 + i * 2, 3 + i * 2), 16);
         return '#' + [0, 1, 2].map((i) => Math.round(part(night, i) + (part(day, i) - part(night, i)) * lightLevel).toString(16).padStart(2, '0')).join('');
       }
+      function hexToRgba(hex, alpha) {
+        const value = hex.replace('#', '');
+        const full = value.length === 3 ? value.split('').map((x) => x + x).join('') : value;
+        const n = parseInt(full, 16);
+        return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+      }
+      function paletteColor(key) {
+        return shade(MAP_COLORS.day[key], MAP_COLORS.night[key]);
+      }
+      function syncPaletteCss() {
+        const root = document.documentElement.style;
+        const set = (name, value) => root.setProperty(name, value);
+        const node = paletteColor('node'), nodeGlow = paletteColor('nodeGlow');
+        const trace = paletteColor('trace'), traceGlow = paletteColor('traceGlow');
+        const rift = paletteColor('rift'), riftGlow = paletteColor('riftGlow');
+        const player = paletteColor('player');
+        set('--map-node', node); set('--map-node-glow', nodeGlow);
+        set('--map-node-halo', hexToRgba(nodeGlow, .13)); set('--map-node-aura', hexToRgba(nodeGlow, .75));
+        set('--map-trace', trace); set('--map-trace-glow', traceGlow);
+        set('--map-trace-halo', hexToRgba(traceGlow, .13)); set('--map-trace-aura', hexToRgba(traceGlow, .70));
+        set('--map-rift', rift); set('--map-rift-glow', riftGlow);
+        set('--map-rift-halo', hexToRgba(riftGlow, .13)); set('--map-rift-aura', hexToRgba(riftGlow, .65));
+        set('--map-emotion', paletteColor('emotion'));
+        set('--map-emotion-outline', paletteColor('emotionOutline'));
+        set('--map-player', player);
+        set('--map-player-halo', hexToRgba(player, .20));
+        set('--map-player-aura', hexToRgba(player, .80));
+      }
+      function isMajorRoadLayer(layer) {
+        const text = `${layer.id || ''} ${layer['source-layer'] || ''} ${JSON.stringify(layer.filter || [])}`.toLowerCase();
+        return /motorway|trunk|primary|secondary|tertiary/.test(text);
+      }
+      function roadPaletteKey(layer) {
+        const name = `${layer.id || ''} ${layer['source-layer'] || ''}`.toLowerCase();
+        if (/case|casing/.test(name)) return 'roadCasing';
+        if (isMajorRoadLayer(layer)) return 'mainRoad';
+        return 'minorRoad';
+      }
       function applyTheme() {
         if (!styleLoaded) return;
         try {
+          lightLevel = daylight();
+          syncPaletteCss();
+          if (map.hasImage('star')) map.updateImage('star', makeStarImage());
           if (magicVisible) {
-            nightPaint.forEach(([id, prop, value]) => map.setPaintProperty(id, prop, value));
+            nightPaint.forEach(([id, prop, value]) => {
+              if (map.getLayer(id)) map.setPaintProperty(id, prop, value);
+            });
           } else {
-            lightLevel = daylight();
             if (!map.getLayer('day-green-natural') && !map.getLayer('day-green-park')) addGreenLayers();
             addBuildingOutlineLayer();
+
             map.getStyle().layers.forEach((l) => {
               const src = l['source-layer'] || '';
-              if (l.id.startsWith('day-')) return;
-              if (l.type === 'background') paintDay(l.id, 'background-color', shade('#c2e2bd', '#1f332f'));
-              else if (l.type === 'fill') {
-                const color = /water/.test(src) ? shade('#9ccff2', '#152e4c') : isBuildingSourceLayer(src) ? '#ffffff' : (src === 'roads' || src === 'transportation') ? shade('#ffffff', '#666b78') : shade('#c2e2bd', '#1f332f');
+              // Эти игровые слои настраиваем отдельно ниже и не перекрашиваем как элементы базовой карты.
+              if (l.id.startsWith('day-') || /^(accuracy|reach)/.test(l.id)) return;
+
+              if (l.type === 'background') {
+                paintDay(l.id, 'background-color', paletteColor('terrain'));
+              } else if (l.type === 'fill') {
+                let color = paletteColor('terrain');
+                if (/water/.test(src)) color = paletteColor('water');
+                else if (isBuildingSourceLayer(src)) color = paletteColor('buildingFill');
+                else if (/^(roads|transportation)$/.test(src)) color = paletteColor(roadPaletteKey(l));
                 paintDay(l.id, 'fill-color', color);
-                if (isBuildingSourceLayer(src)) paintDay(l.id, 'fill-outline-color', '#858c96');
-              } else if (l.type === 'line') {
-                // красим все линии карты, как бы они ни назывались; свои круги вокруг игрока не трогаем
-                if (/^(accuracy|reach)/.test(l.id)) return;
-                const name = l.id + ' ' + src;
                 if (isBuildingSourceLayer(src)) {
-                  paintDay(l.id, 'line-color', '#858c96');
+                  paintDay(l.id, 'fill-outline-color', paletteColor('buildingOutline'));
+                }
+              } else if (l.type === 'line') {
+                const name = `${l.id} ${src}`.toLowerCase();
+                if (isBuildingSourceLayer(src)) {
+                  paintDay(l.id, 'line-color', paletteColor('buildingOutline'));
                   paintDay(l.id, 'line-width', 2.8);
-                } else if (/water/.test(name)) paintDay(l.id, 'line-color', shade('#9ccff2', '#152e4c'));
-                else if (/boundary|admin/.test(name)) return;
-                else paintDay(l.id, 'line-color', /rail/.test(name) ? shade('#a8a8ad', '#4a4d57') : /case/.test(name) ? shade('#b7b3a6', '#2b3038') : shade('#f4f0e4', '#666b78'));
+                } else if (/water/.test(name)) {
+                  paintDay(l.id, 'line-color', paletteColor('water'));
+                } else if (/rail/.test(name)) {
+                  paintDay(l.id, 'line-color', paletteColor('rail'));
+                } else if (/case|casing/.test(name)) {
+                  paintDay(l.id, 'line-color', paletteColor('roadCasing'));
+                } else if (/roads|transportation/.test(name)) {
+                  paintDay(l.id, 'line-color', paletteColor(roadPaletteKey(l)));
+                } else if (/boundary|admin/.test(name)) {
+                  paintDay(l.id, 'line-color', paletteColor('otherLines'));
+                } else {
+                  paintDay(l.id, 'line-color', paletteColor('otherLines'));
+                }
               }
             });
-          }
-          if (!magicVisible) {
-            [['day-green-natural', '#91d879'], ['day-green-landcover', '#91d879'],
-              ['day-green-landuse', '#a4e58a'], ['day-green-park', '#a4e58a']].forEach(([id, color]) => {
+
+            // Цвета пользовательских слоёв зелёных территорий.
+            const greenColors = [
+              ['day-green-natural', paletteColor('forest')],
+              ['day-green-landcover', paletteColor('forest')],
+              ['day-green-landuse', paletteColor('parks')],
+              ['day-green-park', paletteColor('parks')]
+            ];
+            greenColors.forEach(([id, color]) => {
               if (map.getLayer(id)) map.setPaintProperty(id, 'fill-color', color);
             });
+
+            // Отдельный контур зданий, добавленный поверх базового слоя.
+            if (map.getLayer('day-building-outline')) {
+              map.setPaintProperty('day-building-outline', 'line-color', paletteColor('buildingOutline'));
+              map.setLayoutProperty('day-building-outline', 'visibility', 'visible');
+            }
+
           }
-          map.getStyle().layers.filter((l) => l.id.startsWith('day-')).forEach((l) => map.setLayoutProperty(l.id, 'visibility', magicVisible ? 'none' : 'visible'));
-        } catch (e) { console.warn('Не удалось сменить цвета карты', e); }
+          // Цвет круга точности GPS зависит от дневной/ночной палитры в обоих режимах зрения.
+          if (map.getLayer('accuracy-fill')) {
+            map.setPaintProperty('accuracy-fill', 'fill-color', paletteColor('accuracy'));
+          }
+          if (map.getLayer('accuracy-line')) {
+            map.setPaintProperty('accuracy-line', 'line-color', paletteColor('accuracy'));
+          }
+          map.getStyle().layers.filter((l) => l.id.startsWith('day-')).forEach((l) => {
+            map.setLayoutProperty(l.id, 'visibility', magicVisible ? 'none' : 'visible');
+          });
+        } catch (e) {
+          console.warn('Не удалось сменить цвета карты', e);
+        }
       }
       map.on('load', () => {
         styleLoaded = true;
         map.addSource('accuracy', { type: 'geojson', data: pendingCircles.accuracy || EMPTY_FC });
         map.addSource('reach', { type: 'geojson', data: pendingCircles.reach || EMPTY_FC });
-        map.addLayer({ id: 'accuracy-fill', type: 'fill', source: 'accuracy', paint: { 'fill-color': '#67adff', 'fill-opacity': 0.08 } });
-        map.addLayer({ id: 'accuracy-line', type: 'line', source: 'accuracy', paint: { 'line-color': '#67adff', 'line-opacity': 0.45, 'line-width': 1 } });
+        map.addLayer({ id: 'accuracy-fill', type: 'fill', source: 'accuracy', paint: { 'fill-color': MAP_COLORS.day.accuracy, 'fill-opacity': 0.08 } });
+        map.addLayer({ id: 'accuracy-line', type: 'line', source: 'accuracy', paint: { 'line-color': MAP_COLORS.day.accuracy, 'line-opacity': 0.45, 'line-width': 1 } });
         map.addLayer({ id: 'reach-line', type: 'line', source: 'reach', paint: { 'line-color': '#b9a4ff', 'line-opacity': 0.7, 'line-width': 1.5, 'line-dasharray': [2, 2] } });
         try {
           map.addImage('star', makeStarImage(), { pixelRatio: 2 });
@@ -761,6 +908,7 @@
           refreshStars(true);
           startTwinkle();
         } catch (e) { console.warn('Звёзды не добавились', e); }
+        applyTheme();
       });
       map.on('moveend', () => refreshStars(false));
       // В тестовом режиме тап по карте перемещает игрока (чтобы проверять сбор без прогулок)
