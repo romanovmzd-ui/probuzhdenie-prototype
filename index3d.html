@@ -50,11 +50,11 @@
     /* CARTO Voyager без подписей — базовая карта. Общий фильтр насыщенности и
        освещения меняется от игрового дня к ночи; магическое зрение добавляется сверху. */
     .maplibregl-canvas {
-      filter: var(--map-daynight-filter, saturate(1.65) contrast(1.09) brightness(1.04));
+      filter: var(--map-daynight-filter, saturate(1.9) contrast(1) brightness(1) url(#map-overlay-filter));
       transition: filter .6s ease;
     }
     #map.magic .maplibregl-canvas {
-      filter: var(--map-daynight-filter, saturate(1.65) contrast(1.09) brightness(1.04))
+      filter: var(--map-daynight-filter, saturate(1.9) contrast(1) brightness(1) url(#map-overlay-filter))
               sepia(.9) hue-rotate(215deg) saturate(2.1) brightness(.85) contrast(1.1);
     }
     .maplibregl-ctrl-bottom-right { bottom: 354px; }
@@ -172,6 +172,14 @@
     <button id="orbLight" style="padding:10px 12px;margin:3px">Обратить к Свету</button>
     <button id="orbDark" style="padding:10px 12px;margin:3px">Обратить к Тьме</button>
   </div>
+  <!-- SVG filter for a genuine color overlay blended into the map canvas only. -->
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"
+       style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none">
+    <filter id="map-overlay-filter" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">
+      <feFlood id="mapOverlayFlood" flood-color="#ffffff" flood-opacity="0" result="map-overlay-color" />
+      <feBlend id="mapOverlayBlend" in="SourceGraphic" in2="map-overlay-color" mode="multiply" />
+    </filter>
+  </svg>
   <div id="map" aria-label="Игровая карта"></div>
 
   <header class="topbar">
@@ -668,19 +676,54 @@
         return t * t * (3 - 2 * t);
       }
       let lightLevel = 1;
-      // Общий визуальный фильтр Voyager. Значения можно подстроить здесь:
-      // day.saturation усиливает цвета днём; night.brightness затемняет карту ночью.
+      // Цветокоррекция базовой карты CARTO Voyager. Значения перенесены из
+      // пользовательской лаборатории: насыщенность, контраст, яркость и цветовой оверлей.
+      // overlayOpacity задаётся долей: 0.65 = 65%.
       const MAP_VISUAL_FILTERS = {
-        day:   { saturation: 1.65, contrast: 1.09, brightness: 1.04 },
-        night: { saturation: 1.35, contrast: 1.16, brightness: 0.72 }
+        day: {
+          brightness: 1.00, contrast: 1.00, saturation: 1.90,
+          overlayColor: '#ffffff', overlayOpacity: 0,
+          overlayBlend: 'soft-light'
+        },
+        night: {
+          brightness: 0.81, contrast: 1.48, saturation: 0.89,
+          overlayColor: '#173997', overlayOpacity: 0.65,
+          overlayBlend: 'multiply'
+        }
       };
+      function mixHexColors(a, b, amount) {
+        const parse = (hex) => {
+          const value = hex.replace('#', '');
+          const full = value.length === 3 ? value.split('').map((ch) => ch + ch).join('') : value;
+          return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+        };
+        const ca = parse(a), cb = parse(b);
+        return '#' + ca.map((value, i) => Math.round(value + (cb[i] - value) * amount)
+          .toString(16).padStart(2, '0')).join('');
+      }
       function syncMapVisualFilter() {
-        const mix = (a, b) => b + (a - b) * lightLevel;
-        const saturation = mix(MAP_VISUAL_FILTERS.day.saturation, MAP_VISUAL_FILTERS.night.saturation);
-        const contrast = mix(MAP_VISUAL_FILTERS.day.contrast, MAP_VISUAL_FILTERS.night.contrast);
-        const brightness = mix(MAP_VISUAL_FILTERS.day.brightness, MAP_VISUAL_FILTERS.night.brightness);
-        const filter = `saturate(${saturation.toFixed(3)}) contrast(${contrast.toFixed(3)}) brightness(${brightness.toFixed(3)})`;
+        const mix = (dayValue, nightValue) => nightValue + (dayValue - nightValue) * lightLevel;
+        const day = MAP_VISUAL_FILTERS.day;
+        const night = MAP_VISUAL_FILTERS.night;
+        const saturation = mix(day.saturation, night.saturation);
+        const contrast = mix(day.contrast, night.contrast);
+        const brightness = mix(day.brightness, night.brightness);
+        const overlayOpacity = mix(day.overlayOpacity, night.overlayOpacity);
+        const overlayColor = mixHexColors(night.overlayColor, day.overlayColor, lightLevel);
+        // SVG blend filter applies only to the MapLibre canvas, not UI controls.
+        const filter = `saturate(${saturation.toFixed(3)}) contrast(${contrast.toFixed(3)}) brightness(${brightness.toFixed(3)}) url(#map-overlay-filter)`;
         document.documentElement.style.setProperty('--map-daynight-filter', filter);
+        const flood = document.getElementById('mapOverlayFlood');
+        const blend = document.getElementById('mapOverlayBlend');
+        if (flood) {
+          flood.setAttribute('flood-color', overlayColor);
+          flood.setAttribute('flood-opacity', overlayOpacity.toFixed(3));
+        }
+        if (blend) {
+          // Day overlay opacity is zero, so its soft-light mode is visually neutral.
+          // Multiply is used as the tint fades in toward night.
+          blend.setAttribute('mode', lightLevel >= 0.999 ? day.overlayBlend : night.overlayBlend);
+        }
       }
       function shade(day, night) {
         const part = (c, i) => parseInt(c.slice(1 + i * 2, 3 + i * 2), 16);
@@ -1265,7 +1308,7 @@
         $('timePhase').textContent = level > 0.95 ? 'день' : (level < 0.05 ? 'ночь' : 'сумерки');
         if (!sliderHeld) $('timeSlider').value = d.getHours() * 60 + d.getMinutes();
         document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === clockSpeed));
-        $('timeNote').textContent = 'Фильтр карты плавно меняет насыщенность, контраст и яркость от дня к ночи; магическое зрение накладывается поверх.';
+        $('timeNote').textContent = 'День: насыщенность 190%. Ночь: яркость 81%, контраст 148%, насыщенность 89% и синий оверлей 65% (multiply). Магическое зрение накладывается поверх.';
       }
       function tickClock() {
         renderClock();
