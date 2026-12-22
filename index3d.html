@@ -272,6 +272,33 @@
       // приближение и поворот — только вокруг центра, то есть вокруг игрока
       map.scrollZoom.enable({ around: 'center' });
       map.touchZoomRotate.enable({ around: 'center' });
+      map.touchZoomRotate.disableRotation();   // двумя пальцами больше не крутим, только приближаем
+      // поворот камеры вокруг игрока: ведём одним пальцем (или мышью) влево-вправо
+      let lastRotateAt = 0;
+      (() => {
+        const area = map.getCanvasContainer();
+        area.style.touchAction = 'none';
+        const fingers = new Set();
+        let lastX = 0, startX = 0, turning = false, multi = false;
+        area.addEventListener('pointerdown', (e) => {
+          if (e.button > 0) return;
+          fingers.add(e.pointerId);
+          if (fingers.size > 1) multi = true;   // жест двумя пальцами: не крутим, пока не отпустят все
+          lastX = startX = e.clientX; turning = false;
+        });
+        window.addEventListener('pointermove', (e) => {
+          if (!fingers.has(e.pointerId) || multi) return;
+          if (!turning && Math.abs(e.clientX - startX) < 8) return;   // мелкое дрожание считаем обычным нажатием
+          turning = true;
+          const view = { bearing: map.getBearing() - (e.clientX - lastX) * 0.4 };
+          if (playerPosition) view.center = [playerPosition.lon, playerPosition.lat];
+          map.jumpTo(view);
+          lastX = e.clientX; lastRotateAt = Date.now();
+        });
+        const end = (e) => { fingers.delete(e.pointerId); turning = false; if (!fingers.size) multi = false; };
+        window.addEventListener('pointerup', end);
+        window.addEventListener('pointercancel', end);
+      })();
       map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 
       let styleLoaded = false;
@@ -560,6 +587,7 @@
       map.on('moveend', () => refreshStars(false));
       // В тестовом режиме тап по карте перемещает игрока (чтобы проверять сбор без прогулок)
       map.on('click', (e) => {
+        if (Date.now() - lastRotateAt < 300) return;   // это был поворот, а не нажатие
         const p = e.point, layers = [0, 1, 2].map((k) => 'stars-' + k).filter((id) => map.getLayer(id));
         const hit = magicVisible && layers.length ? map.queryRenderedFeatures([[p.x - 8, p.y - 8], [p.x + 8, p.y + 8]], { layers })[0] : null;
         if (hit) {
@@ -786,7 +814,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 24';
+      const BUILD = 'сборка 25';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
