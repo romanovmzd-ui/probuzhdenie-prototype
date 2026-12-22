@@ -769,7 +769,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 22';
+      const BUILD = 'сборка 23';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1035,7 +1035,14 @@
       showWelcome('');
       if (window.supabase && window.supabase.createClient) {
         // persistSession: false — вход нигде не запоминается, каждая загрузка страницы требует логин и пароль
-        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false } });
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: async (url, options) => {
+          // не ждём ответ сервера дольше 12 секунд: лучше повторить и показать ошибку, чем висеть
+          const stop = new AbortController();
+          const timer = window.setTimeout(() => stop.abort(), 12000);
+          try { return await fetch(url, { ...options, signal: stop.signal }); }
+          catch (e) { if (stop.signal.aborted) throw new TypeError('Load failed (сервер не ответил за 12 секунд)'); throw e; }
+          finally { window.clearTimeout(timer); }
+        } }, auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false } });
         sb.auth.onAuthStateChange((event) => {
           if (event === 'SIGNED_OUT' && currentUser) window.setTimeout(() => { if (currentUser) endSession('Сессия истекла. Войдите снова.'); }, 300);
         });
