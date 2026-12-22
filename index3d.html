@@ -273,6 +273,408 @@
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+/*
+ * ПРОБУЖДЕНИЕ — модуль 3D-узла
+ * Совместимость: MapLibre GL JS 4.7.x + Three.js 0.160.x
+ *
+ * Подключение зависимостей перед этим файлом:
+ *   MapLibre GL JS 4.7.1 must be loaded before this module.
+ *   Three.js 0.160.0 must be loaded before this module.
+ *
+ * Создание слоя:
+ *   const nodeLayer = window.Probuzhdenie3D.createNodeLayer({
+ *     THREE: window.THREE,
+ *     maplibregl: window.maplibregl,
+ *     modelScale: 3.0
+ *   });
+ *   map.addLayer(nodeLayer);
+ *
+ * Дальше доступны методы:
+ *   nodeLayer.setTarget(gameObject, isFound);
+ *   nodeLayer.setVisible(true_or_false);
+ *   nodeLayer.setFound(true_or_false);
+ *   nodeLayer.hitTest(mapEvent.point);
+ */
+(function (global) {
+  'use strict';
+
+  function createNodeLayer(options) {
+    options = options || {};
+    const T = options.THREE || global.THREE;
+    const ml = options.maplibregl || global.maplibregl;
+    const MODEL_SCALE = Number.isFinite(options.modelScale) ? options.modelScale : 3.0;
+    const TOUCH_RADIUS = Number.isFinite(options.touchRadius) ? options.touchRadius : 54;
+
+    if (!T || !ml) {
+      throw new Error('Для 3D-узла нужны Three.js и MapLibre GL JS.');
+    }
+
+    const layer = {
+      id: options.id || 'probuzhdenie-3d-node',
+      type: 'custom',
+      renderingMode: '3d',
+      mapRef: null,
+      renderer: null,
+      scene: null,
+      camera: null,
+      targetObject: null,
+      origin: null,
+      visible: true,
+      found: false,
+      animationTimer: null,
+      crystalGroup: null,
+      crystal: null,
+      crystalEdgeLines: null,
+      runeRing: null,
+      outerGroundRing: null,
+      innerGroundRing: null,
+      auraDisc: null,
+      auraSphere: null,
+      particleItems: [],
+      materials: {},
+      geometries: [],
+
+      onAdd(mapInstance, gl) {
+        this.mapRef = mapInstance;
+        this.scene = new T.Scene();
+        this.camera = new T.Camera();
+
+        // Освещение: мягкий нейтральный свет и холодный заполняющий.
+        this.scene.add(new T.AmbientLight(0xc9eaff, 1.25));
+        const keyLight = new T.DirectionalLight(0xffffff, 2.0);
+        keyLight.position.set(6, 10, 7);
+        this.scene.add(keyLight);
+        const fillLight = new T.DirectionalLight(0x5caeff, 0.95);
+        fillLight.position.set(-7, 5, -6);
+        this.scene.add(fillLight);
+        const crystalLight = new T.PointLight(0x269cff, 3.2, 10, 2);
+        crystalLight.position.set(0, 3.0, 0);
+        this.scene.add(crystalLight);
+
+        // Материалы каменного основания.
+        this.materials.stoneDark = new T.MeshStandardMaterial({
+          color: 0x26394d, roughness: 0.92, metalness: 0.08, flatShading: true
+        });
+        this.materials.stoneMid = new T.MeshStandardMaterial({
+          color: 0x405a73, roughness: 0.82, metalness: 0.12, flatShading: true
+        });
+        this.materials.stoneLight = new T.MeshStandardMaterial({
+          color: 0x708ba5, roughness: 0.66, metalness: 0.2, flatShading: true
+        });
+        this.materials.metal = new T.MeshStandardMaterial({
+          color: 0x39bfff, roughness: 0.3, metalness: 0.72,
+          emissive: 0x0876be, emissiveIntensity: 1.0, flatShading: true
+        });
+        this.materials.crystal = new T.MeshStandardMaterial({
+          color: 0x54c5ff, roughness: 0.16, metalness: 0.12,
+          emissive: 0x087bff, emissiveIntensity: 1.85,
+          flatShading: true
+        });
+        this.materials.crystalCore = new T.MeshBasicMaterial({
+          color: 0xb9f4ff, transparent: true, opacity: 0.58,
+          depthWrite: false, blending: T.AdditiveBlending
+        });
+        this.materials.glow = new T.MeshBasicMaterial({
+          color: 0x229cff, transparent: true, opacity: 0.12,
+          depthWrite: false, blending: T.AdditiveBlending,
+          side: T.DoubleSide
+        });
+        this.materials.groundGlow = new T.MeshBasicMaterial({
+          color: 0x168fff, transparent: true, opacity: 0.12,
+          depthWrite: false, blending: T.AdditiveBlending,
+          side: T.DoubleSide
+        });
+        this.materials.particle = new T.MeshBasicMaterial({
+          color: 0x91eaff, transparent: true, opacity: 0.95,
+          depthWrite: false, blending: T.AdditiveBlending
+        });
+
+        // Геометрии регистрируем, чтобы корректно освободить их при удалении слоя.
+        const rememberGeometry = (geometry) => {
+          this.geometries.push(geometry);
+          return geometry;
+        };
+        const addMesh = (geometry, material, parent, x, y, z) => {
+          const mesh = new T.Mesh(rememberGeometry(geometry), material);
+          mesh.position.set(x || 0, y || 0, z || 0);
+          mesh.frustumCulled = false;
+          (parent || this.scene).add(mesh);
+          return mesh;
+        };
+
+        // Низкое мягкое свечение на земле и два концентрических энергетических кольца.
+        this.auraDisc = addMesh(
+          new T.CircleGeometry(3.05, 48), this.materials.groundGlow,
+          this.scene, 0, 0.045, 0
+        );
+        this.auraDisc.rotation.x = -Math.PI / 2;
+        this.outerGroundRing = addMesh(
+          new T.TorusGeometry(2.72, 0.055, 6, 48), this.materials.metal,
+          this.scene, 0, 0.095, 0
+        );
+        this.outerGroundRing.rotation.x = Math.PI / 2;
+        this.innerGroundRing = addMesh(
+          new T.TorusGeometry(2.36, 0.025, 5, 48), this.materials.particle,
+          this.scene, 0, 0.075, 0
+        );
+        this.innerGroundRing.rotation.x = Math.PI / 2;
+
+        // Многослойный восьмигранный постамент.
+        addMesh(new T.CylinderGeometry(2.20, 2.42, 0.42, 8, 1), this.materials.stoneDark,
+          this.scene, 0, 0.23, 0);
+        addMesh(new T.CylinderGeometry(2.12, 2.22, 0.15, 8, 1), this.materials.stoneLight,
+          this.scene, 0, 0.515, 0);
+        addMesh(new T.CylinderGeometry(1.91, 2.10, 0.40, 8, 1), this.materials.stoneMid,
+          this.scene, 0, 0.79, 0);
+        addMesh(new T.CylinderGeometry(1.72, 1.90, 0.14, 8, 1), this.materials.stoneLight,
+          this.scene, 0, 1.06, 0);
+
+        // Тонкие металлические пояса на основании.
+        const lowerBand = addMesh(
+          new T.TorusGeometry(2.17, 0.045, 5, 40), this.materials.metal,
+          this.scene, 0, 0.59, 0
+        );
+        lowerBand.rotation.x = Math.PI / 2;
+        this.runeRing = addMesh(
+          new T.TorusGeometry(1.64, 0.045, 6, 40), this.materials.metal,
+          this.scene, 0, 1.145, 0
+        );
+        this.runeRing.rotation.x = Math.PI / 2;
+
+        // Восемь небольших рунических вставок по краю постамента.
+        const runeGeometry = rememberGeometry(new T.OctahedronGeometry(0.115, 0));
+        for (let i = 0; i < 8; i++) {
+          const angle = (Math.PI * 2 * i) / 8;
+          const rune = new T.Mesh(runeGeometry, this.materials.metal);
+          rune.position.set(Math.cos(angle) * 1.88, 1.30, Math.sin(angle) * 1.88);
+          rune.scale.set(0.65, 0.45, 1.15);
+          rune.rotation.y = -angle;
+          rune.frustumCulled = false;
+          this.scene.add(rune);
+        }
+
+        // Четыре каменных опоры визуально удерживают центральный кристалл.
+        const supportPositions = [
+          [-1.22, -1.22], [1.22, -1.22], [1.22, 1.22], [-1.22, 1.22]
+        ];
+        supportPositions.forEach((p) => {
+          addMesh(new T.CylinderGeometry(0.12, 0.17, 0.55, 6, 1), this.materials.stoneDark,
+            this.scene, p[0], 1.39, p[1]);
+          const cap = addMesh(new T.OctahedronGeometry(0.13, 0), this.materials.metal,
+            this.scene, p[0], 1.70, p[1]);
+          cap.scale.set(0.72, 0.55, 0.72);
+        });
+
+        // Полупрозрачная аура вокруг главного кристалла.
+        this.auraSphere = addMesh(
+          new T.SphereGeometry(1.65, 12, 10), this.materials.glow,
+          this.scene, 0, 2.85, 0
+        );
+        this.auraSphere.scale.set(0.92, 1.55, 0.92);
+
+        // Главный кристалл и его светящийся внутренний сердечник.
+        this.crystalGroup = new T.Group();
+        this.scene.add(this.crystalGroup);
+        const crystalGeometry = rememberGeometry(new T.OctahedronGeometry(1.0, 0));
+        this.crystal = new T.Mesh(crystalGeometry, this.materials.crystal);
+        this.crystal.scale.set(0.88, 1.72, 0.80);
+        this.crystal.position.y = 2.92;
+        this.crystal.frustumCulled = false;
+        this.crystalGroup.add(this.crystal);
+
+        const edgeGeometry = rememberGeometry(new T.EdgesGeometry(crystalGeometry, 1));
+        this.crystalEdgeLines = new T.LineSegments(
+          edgeGeometry,
+          new T.LineBasicMaterial({ color: 0xb9efff, transparent: true, opacity: 0.48 })
+        );
+        this.crystalEdgeLines.scale.copy(this.crystal.scale);
+        this.crystalEdgeLines.position.copy(this.crystal.position);
+        this.crystalEdgeLines.frustumCulled = false;
+        this.crystalGroup.add(this.crystalEdgeLines);
+
+        const coreGeometry = rememberGeometry(new T.OctahedronGeometry(0.52, 0));
+        this.crystalCore = new T.Mesh(coreGeometry, this.materials.crystalCore);
+        this.crystalCore.scale.set(0.52, 1.45, 0.52);
+        this.crystalCore.position.y = 2.92;
+        this.crystalCore.frustumCulled = false;
+        this.crystalGroup.add(this.crystalCore);
+
+        // Три малых осколка вокруг центрального кристалла.
+        const shardPositions = [
+          { x: -1.08, y: 2.02, z: 0.30, scale: 0.30, spin: -0.28 },
+          { x: 1.05, y: 2.18, z: -0.22, scale: 0.25, spin: 0.32 },
+          { x: 0.12, y: 1.78, z: 1.03, scale: 0.20, spin: 0.12 }
+        ];
+        shardPositions.forEach((p) => {
+          const shard = new T.Mesh(crystalGeometry, this.materials.crystal);
+          shard.position.set(p.x, p.y, p.z);
+          shard.scale.set(p.scale * 0.86, p.scale * 1.65, p.scale * 0.86);
+          shard.rotation.z = p.spin;
+          shard.frustumCulled = false;
+          this.crystalGroup.add(shard);
+        });
+
+        // Мелкие светящиеся частицы медленно движутся по орбите.
+        const particleGeometry = rememberGeometry(new T.OctahedronGeometry(0.095, 0));
+        for (let i = 0; i < 7; i++) {
+          const particle = new T.Mesh(particleGeometry, this.materials.particle);
+          particle.frustumCulled = false;
+          this.scene.add(particle);
+          this.particleItems.push({
+            mesh: particle,
+            phase: (Math.PI * 2 * i) / 7,
+            radius: 1.75 + (i % 3) * 0.18,
+            height: 2.25 + (i % 4) * 0.48,
+            speed: 0.28 + (i % 3) * 0.06
+          });
+        }
+
+        // Запрещаем отсечение мешей обычной Three.js-камерой: матрицей управляет MapLibre.
+        this.scene.traverse((object) => {
+          if (object.isMesh || object.isLine) object.frustumCulled = false;
+        });
+
+        // Three.js использует тот же WebGL-контекст, что и MapLibre — отдельный canvas не создаётся.
+        this.renderer = new T.WebGLRenderer({
+          canvas: mapInstance.getCanvas(),
+          context: gl,
+          antialias: true
+        });
+        this.renderer.autoClear = false;
+        this.renderer.outputColorSpace = T.SRGBColorSpace;
+
+        // 24 кадра/с достаточно для плавной анимации и щадит мобильный GPU.
+        this.animationTimer = global.setInterval(() => {
+          if (!global.document.hidden && this.visible && this.targetObject && this.mapRef) {
+            this.mapRef.triggerRepaint();
+          }
+        }, 1000 / 24);
+      },
+
+      setTarget(gameObject, isFound) {
+        this.targetObject = gameObject || null;
+        if (gameObject && Array.isArray(gameObject.latlng) && gameObject.latlng.length >= 2) {
+          // В проекте игровые координаты хранятся как [lat, lon], MapLibre ждёт [lon, lat].
+          this.origin = [Number(gameObject.latlng[1]), Number(gameObject.latlng[0])];
+        } else if (gameObject && Number.isFinite(Number(gameObject.lat)) && Number.isFinite(Number(gameObject.lon))) {
+          this.origin = [Number(gameObject.lon), Number(gameObject.lat)];
+        } else {
+          this.origin = null;
+        }
+        this.setFound(!!isFound);
+        if (this.mapRef) this.mapRef.triggerRepaint();
+      },
+
+      setVisible(value) {
+        this.visible = !!value;
+        if (this.mapRef) this.mapRef.triggerRepaint();
+      },
+
+      setFound(value) {
+        this.found = !!value;
+        if (this.materials.crystal) {
+          this.materials.crystal.color.setHex(this.found ? 0x9aa9b8 : 0x54c5ff);
+          this.materials.crystal.emissive.setHex(this.found ? 0x263746 : 0x087bff);
+          this.materials.crystal.emissiveIntensity = this.found ? 0.2 : 1.85;
+        }
+        if (this.materials.metal) {
+          this.materials.metal.emissiveIntensity = this.found ? 0.18 : 1.0;
+        }
+        if (this.materials.glow) this.materials.glow.opacity = this.found ? 0.025 : 0.12;
+        if (this.materials.groundGlow) this.materials.groundGlow.opacity = this.found ? 0.025 : 0.12;
+        if (this.materials.particle) this.materials.particle.opacity = this.found ? 0.12 : 0.95;
+        if (this.mapRef) this.mapRef.triggerRepaint();
+      },
+
+      hitTest(point) {
+        if (!this.visible || !this.origin || !this.targetObject || !this.mapRef || !point) return false;
+        const screen = this.mapRef.project(this.origin);
+        const dx = point.x - screen.x;
+        const dy = point.y - screen.y;
+        // Тап-зона включает не только основание, но и парящий кристалл.
+        return dx * dx + dy * dy <= TOUCH_RADIUS * TOUCH_RADIUS;
+      },
+
+      render(gl, matrixOrArgs, renderOptions) {
+        if (!this.origin || !this.visible || global.document.hidden || !this.renderer) return;
+
+        // MapLibre GL JS 4.7.x передаёт матрицу вторым аргументом.
+        // В более новых сборках матрица может находиться в defaultProjectionData.mainMatrix.
+        let mainMatrix = null;
+        if (matrixOrArgs && matrixOrArgs.defaultProjectionData && matrixOrArgs.defaultProjectionData.mainMatrix) {
+          mainMatrix = matrixOrArgs.defaultProjectionData.mainMatrix;
+        } else if (matrixOrArgs && (Array.isArray(matrixOrArgs) || ArrayBuffer.isView(matrixOrArgs)) && matrixOrArgs.length === 16) {
+          mainMatrix = matrixOrArgs;
+        } else if (renderOptions && renderOptions.defaultProjectionData && renderOptions.defaultProjectionData.mainMatrix) {
+          mainMatrix = renderOptions.defaultProjectionData.mainMatrix;
+        }
+        if (!mainMatrix) return;
+
+        // 15 см над поверхностью: избегаем z-fighting с картой.
+        const mercator = ml.MercatorCoordinate.fromLngLat(this.origin, 0.15);
+        const meterScale = mercator.meterInMercatorCoordinateUnits();
+        const mapMatrix = new T.Matrix4().fromArray(mainMatrix);
+        const modelMatrix = new T.Matrix4()
+          .makeTranslation(mercator.x, mercator.y, mercator.z)
+          .scale(new T.Vector3(meterScale * MODEL_SCALE, -meterScale * MODEL_SCALE, meterScale * MODEL_SCALE))
+          .multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
+        this.camera.projectionMatrix.copy(mapMatrix.multiply(modelMatrix));
+        this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+
+        const now = global.performance.now() * 0.001;
+        this.crystalGroup.rotation.y = now * 0.24;
+        this.crystal.position.y = 2.92 + Math.sin(now * 1.15) * 0.11;
+        this.crystalEdgeLines.position.y = this.crystal.position.y;
+        this.crystalCore.position.y = this.crystal.position.y;
+        this.crystalGroup.rotation.z = Math.sin(now * 0.42) * 0.025;
+
+        this.runeRing.rotation.y = now * 0.12;
+        this.outerGroundRing.rotation.y = -now * 0.055;
+        this.innerGroundRing.rotation.y = now * 0.085;
+        this.auraDisc.rotation.y = now * 0.025;
+        this.auraSphere.material.opacity = (this.found ? 0.025 : 0.095) + Math.sin(now * 1.7) * 0.018;
+
+        this.particleItems.forEach((item, index) => {
+          const angle = now * item.speed + item.phase;
+          item.mesh.position.set(
+            Math.cos(angle) * item.radius,
+            item.height + Math.sin(now * 1.6 + item.phase) * 0.16,
+            Math.sin(angle) * item.radius
+          );
+          const pulse = 0.72 + (Math.sin(now * 2.0 + index) + 1) * 0.14;
+          item.mesh.scale.setScalar(this.found ? 0.45 : pulse);
+        });
+
+        if (typeof this.renderer.resetState === 'function') this.renderer.resetState();
+        this.renderer.render(this.scene, this.camera);
+      },
+
+      onRemove() {
+        if (this.animationTimer) global.clearInterval(this.animationTimer);
+        if (this.scene) {
+          this.scene.traverse((object) => {
+            if (object.geometry && typeof object.geometry.dispose === 'function') object.geometry.dispose();
+            if (object.material) {
+              const mats = Array.isArray(object.material) ? object.material : [object.material];
+              mats.forEach((material) => material && material.dispose && material.dispose());
+            }
+          });
+        }
+        if (this.renderer) this.renderer.dispose();
+        this.renderer = null;
+        this.mapRef = null;
+      }
+    };
+
+    return layer;
+  }
+
+  global.Probuzhdenie3D = global.Probuzhdenie3D || {};
+  global.Probuzhdenie3D.createNodeLayer = createNodeLayer;
+})(window);
+
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
   <script>
     (() => {
@@ -859,167 +1261,12 @@
       // Первый магический узел рендерится настоящей 3D-моделью через custom layer MapLibre.
       // Если Three.js не загрузился, остаётся обычный DOM-маркер — игра не ломается.
       function createThreeNodeLayer() {
-        const T = window.THREE;
-        const layer = {
-          id: 'probuzhdenie-3d-node',
-          type: 'custom',
-          renderingMode: '3d',
-          mapRef: null,
-          renderer: null,
-          scene: null,
-          camera: null,
-          targetObject: null,
-          origin: null,
-          visible: true,
-          found: false,
-          crystalGroup: null,
-          crystal: null,
-          crystalMaterial: null,
-          runeRing: null,
-          animationTimer: null,
-          onAdd(mapInstance, gl) {
-            this.mapRef = mapInstance;
-            this.camera = new T.Camera();
-            this.scene = new T.Scene();
-
-            this.scene.add(new T.AmbientLight(0xffffff, 1.25));
-            const keyLight = new T.DirectionalLight(0xffffff, 2.1);
-            keyLight.position.set(7, 12, 8);
-            this.scene.add(keyLight);
-            const fillLight = new T.DirectionalLight(0x75baff, 0.85);
-            fillLight.position.set(-8, 6, -7);
-            this.scene.add(fillLight);
-
-            const stone = new T.MeshStandardMaterial({ color: 0x52667d, roughness: 0.82, metalness: 0.12, flatShading: true });
-            const stoneLight = new T.MeshStandardMaterial({ color: 0x7890a8, roughness: 0.64, metalness: 0.25, flatShading: true });
-            const metal = new T.MeshStandardMaterial({ color: 0x6bbdff, roughness: 0.28, metalness: 0.72, emissive: 0x123c68, emissiveIntensity: 0.8, flatShading: true });
-            this.crystalMaterial = new T.MeshStandardMaterial({ color: 0x63baff, roughness: 0.2, metalness: 0.18, emissive: 0x147cff, emissiveIntensity: 1.45, flatShading: true });
-
-            const base = new T.Mesh(new T.CylinderGeometry(1.85, 2.15, 0.72, 8), stone);
-            base.position.y = 0.36;
-            this.scene.add(base);
-            const cap = new T.Mesh(new T.CylinderGeometry(1.55, 1.82, 0.22, 8), stoneLight);
-            cap.position.y = 0.82;
-            this.scene.add(cap);
-
-            this.runeRing = new T.Mesh(new T.TorusGeometry(1.58, 0.095, 6, 12), metal);
-            this.runeRing.rotation.x = Math.PI / 2;
-            this.runeRing.position.y = 0.96;
-            this.scene.add(this.runeRing);
-
-            const aura = new T.Mesh(
-              new T.SphereGeometry(2.05, 10, 8),
-              new T.MeshBasicMaterial({ color: 0x258cff, transparent: true, opacity: 0.13, depthWrite: false })
-            );
-            aura.scale.set(1, 1.45, 1);
-            aura.position.y = 2.8;
-            aura.renderOrder = 1;
-            this.scene.add(aura);
-
-            this.crystalGroup = new T.Group();
-            this.scene.add(this.crystalGroup);
-            const crystalGeometry = new T.OctahedronGeometry(1.35, 0);
-            this.crystal = new T.Mesh(crystalGeometry, this.crystalMaterial);
-            this.crystal.scale.set(0.95, 1.78, 0.88);
-            this.crystal.position.y = 3.18;
-            this.crystal.frustumCulled = false;
-            this.crystalGroup.add(this.crystal);
-
-            // Три небольших осколка формируют силуэт кристаллического узла.
-            [
-              { x: -1.12, y: 1.75, z: 0.28, s: 0.38, r: -0.22 },
-              { x: 1.08, y: 1.92, z: -0.18, s: 0.31, r: 0.35 },
-              { x: 0.15, y: 1.48, z: 1.08, s: 0.24, r: 0.1 }
-            ].forEach((part) => {
-              const shard = new T.Mesh(crystalGeometry, this.crystalMaterial);
-              shard.position.set(part.x, part.y, part.z);
-              shard.scale.set(part.s, part.s * 1.5, part.s);
-              shard.rotation.z = part.r;
-              shard.frustumCulled = false;
-              this.crystalGroup.add(shard);
-            });
-
-            // В custom layer матрица камеры MapLibre уже содержит геопривязку модели.
-            // Отключаем frustum culling, чтобы Three.js не отсекал геометрию по обычной камере.
-            this.scene.traverse((object) => { if (object.isMesh) object.frustumCulled = false; });
-
-            // Three.js использует тот же WebGL-контекст, что и MapLibre: отдельный canvas не создаётся.
-            this.renderer = new T.WebGLRenderer({ canvas: mapInstance.getCanvas(), context: gl, antialias: true });
-            this.renderer.autoClear = false;
-            this.renderer.outputColorSpace = T.SRGBColorSpace;
-            this.animationTimer = window.setInterval(() => {
-              if (!document.hidden && this.visible && this.targetObject) this.mapRef.triggerRepaint();
-            }, 1000 / 24);
-          },
-          setTarget(obj, isFound) {
-            this.targetObject = obj || null;
-            this.origin = obj && obj.latlng ? [obj.latlng[1], obj.latlng[0]] : null;
-            this.setFound(!!isFound);
-            if (this.mapRef) this.mapRef.triggerRepaint();
-          },
-          setVisible(value) {
-            this.visible = !!value;
-            this.mapRef && this.mapRef.triggerRepaint();
-          },
-          setFound(value) {
-            this.found = !!value;
-            if (this.crystalMaterial) {
-              this.crystalMaterial.color.setHex(this.found ? 0x9aa9b8 : 0x63baff);
-              this.crystalMaterial.emissive.setHex(this.found ? 0x263e58 : 0x147cff);
-              this.crystalMaterial.emissiveIntensity = this.found ? 0.22 : 1.45;
-            }
-            this.mapRef && this.mapRef.triggerRepaint();
-          },
-          hitTest(point) {
-            if (!this.visible || !this.origin || !this.targetObject) return false;
-            const screen = this.mapRef.project(this.origin);
-            const dx = point.x - screen.x;
-            const dy = point.y - screen.y;
-            // Большая touch-зона учитывает высоту кристалла над точкой основания.
-            return dx * dx + dy * dy <= 46 * 46;
-          },
-          // MapLibre GL JS 4.7.1 передаёт матрицу камеры вторым аргументом:
-          // render(gl, matrix, options). Более новые версии передают объект args.
-          // Поддерживаем обе сигнатуры, чтобы слой не пропадал при обновлении MapLibre.
-          render(gl, matrixOrArgs, options) {
-            if (!this.origin || !this.visible || document.hidden || !this.renderer) return;
-            let mainMatrix = null;
-            if (matrixOrArgs && matrixOrArgs.defaultProjectionData && matrixOrArgs.defaultProjectionData.mainMatrix) {
-              mainMatrix = matrixOrArgs.defaultProjectionData.mainMatrix;
-            } else if (matrixOrArgs && (Array.isArray(matrixOrArgs) || ArrayBuffer.isView(matrixOrArgs)) && matrixOrArgs.length === 16) {
-              mainMatrix = matrixOrArgs;
-            } else if (options && options.defaultProjectionData && options.defaultProjectionData.mainMatrix) {
-              mainMatrix = options.defaultProjectionData.mainMatrix;
-            }
-            if (!mainMatrix) return;
-            // Небольшой подъём над поверхностью исключает z-fighting с плоской картой.
-            const coord = maplibregl.MercatorCoordinate.fromLngLat(this.origin, 0.15);
-            const scale = coord.meterInMercatorCoordinateUnits();
-            // В масштабе карты 1: примерно 5-6 px по высоте; увеличиваем модель,
-            // чтобы узел был заметен на телефоне без чрезмерного приближения.
-            const visualScale = 3.0;
-            const mapMatrix = new T.Matrix4().fromArray(mainMatrix);
-            const modelMatrix = new T.Matrix4()
-              .makeTranslation(coord.x, coord.y, coord.z)
-              .scale(new T.Vector3(scale * visualScale, -scale * visualScale, scale * visualScale))
-              .multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
-            this.camera.projectionMatrix.copy(mapMatrix.multiply(modelMatrix));
-            this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
-
-            const now = performance.now() * 0.001;
-            this.crystalGroup.rotation.y = now * 0.28;
-            this.crystal.position.y = 3.18 + Math.sin(now * 1.25) * 0.13;
-            this.runeRing.rotation.y = now * 0.16;
-
-            this.renderer.resetState();
-            this.renderer.render(this.scene, this.camera);
-          },
-          onRemove() {
-            if (this.animationTimer) window.clearInterval(this.animationTimer);
-            if (this.renderer) this.renderer.dispose();
-          }
-        };
-        return layer;
+        return window.Probuzhdenie3D.createNodeLayer({
+          THREE: window.THREE,
+          maplibregl: window.maplibregl,
+          modelScale: 3.0,
+          touchRadius: 54
+        });
       }
 
       function installThreeNodeLayer() {
