@@ -569,12 +569,12 @@
         const green = ['wood', 'forest', 'grass', 'meadow', 'scrub', 'park', 'garden', 'cemetery', 'recreation_ground', 'village_green', 'golf_course', 'pitch', 'farmland'];
         const byKind = ['any', ['in', ['get', 'class'], ['literal', green]], ['in', ['get', 'subclass'], ['literal', green]]];
         [['park', null], ['landcover', byKind], ['landuse', byKind]].forEach(([name, filter]) => {
-          const layer = { id: 'day-green-' + name, type: 'fill', source: water.source, 'source-layer': name, layout: { visibility: 'none' }, paint: { 'fill-color': '#b5dc9c' } };
+          const layer = { id: 'day-green-' + name, type: 'fill', source: water.source, 'source-layer': name, layout: { visibility: 'none' }, paint: { 'fill-color': '#a6d589' } };
           if (filter) layer.filter = filter;
           map.addLayer(layer, before && before.id);
         });
         map.addSource('osm-green', { type: 'geojson', data: EMPTY_FC });
-        map.addLayer({ id: 'day-green-osm', type: 'fill', source: 'osm-green', layout: { visibility: 'none' }, paint: { 'fill-color': '#b5dc9c' } }, before && before.id);
+        map.addLayer({ id: 'day-green-osm', type: 'fill', source: 'osm-green', layout: { visibility: 'none' }, paint: { 'fill-color': '#a6d589' } }, before && before.id);
         drawGreen();
       }
       // Зелёные зоны берём напрямую из OpenStreetMap: те же участки, где загружены дороги
@@ -642,10 +642,10 @@
             map.getStyle().layers.forEach((l) => {
               const src = l['source-layer'] || '';
               if (l.id.startsWith('day-green')) return;
-              if (l.type === 'background') paintDay(l.id, 'background-color', '#ece9e2');
+              if (l.type === 'background') paintDay(l.id, 'background-color', '#cfe5b5');
               else if (l.id === 'buildings-3d') paintDay(l.id, 'fill-extrusion-color', '#bfc0c4');
               else if (l.type === 'fill') {
-                const color = /water/.test(src) ? '#9ccff2' : src === 'building' ? '#cbccd0' : src === 'transportation' ? '#ffffff' : '#ece9e2';
+                const color = /water/.test(src) ? '#9ccff2' : src === 'building' ? '#cbccd0' : src === 'transportation' ? '#ffffff' : '#cfe5b5';
                 paintDay(l.id, 'fill-color', color);
                 if (src === 'building') paintDay(l.id, 'fill-outline-color', '#a9abb1');
               } else if (l.type === 'line') {
@@ -925,7 +925,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 30';
+      const BUILD = 'сборка 31';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
