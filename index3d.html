@@ -201,8 +201,6 @@
       <button type="button" data-speed="100">×100</button>
       <button type="button" id="timeNow">Сейчас</button>
     </div>
-    <div class="time-note">Туман начинается в <b id="fogValue">600 м</b></div>
-    <input id="fogSlider" type="range" min="200" max="2000" step="100" value="600" aria-label="Радиус тумана">
     <div class="time-note" id="timeNote"></div>
   </section>
 
@@ -953,7 +951,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 42';
+      const BUILD = 'сборка 43';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1224,7 +1222,7 @@
       if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--panel-h', $('mainPanel').offsetHeight + 'px')).observe($('mainPanel'));
 
       // ---------- Туман вокруг игрока ----------
-      let fogRadius = 600, fogKey = '', fogColor = '';
+      let fogRadius = 900, fogKey = '', fogColor = '';
       // 12 наложенных колец: каждое чуть плотнее прикрывает карту, край получается мягким
       function fogData(lat, lon) {
         const outer = [[lon - 3, lat - 2], [lon + 3, lat - 2], [lon + 3, lat + 2], [lon - 3, lat + 2], [lon - 3, lat - 2]];
@@ -1246,19 +1244,25 @@
           map.addLayer({ id: 'fog', type: 'fill', source: 'fog', paint: { 'fill-color': '#0b1022', 'fill-opacity': 0.23, 'fill-antialias': false } });
           fogKey = fogColor = '';
         }
+        // радиус: магическое зрение 200 м, обычная карта от 600 м ночью до 900 м днём
+        fogRadius = magicVisible ? 200 : Math.round((600 + 300 * daylight()) / 10) * 10;
         const key = here.lat.toFixed(5) + ' ' + here.lon.toFixed(5) + ' ' + fogRadius;
         if (key !== fogKey) { fogKey = key; map.getSource('fog').setData(fogData(here.lat, here.lon)); }
         // на обычной карте днём дымка светлая, ночью тёмная; в магическом режиме всегда тёмная
         const level = magicVisible ? 0 : daylight();
-        const color = 'rgb(' + [[11, 226], [16, 232], [34, 238]].map(([night, day]) => Math.round(night + (day - night) * level)).join(',') + ')';
+        let mix = [[11, 226], [16, 232], [34, 238]].map(([night, day]) => night + (day - night) * level);
+        // рассвет и закат: тёплый оттенок, пока солнце у горизонта
+        if (!magicVisible) {
+          const sun = sunHeight(gameNow(), here.lat, here.lon);
+          const warmth = Math.max(0, 1 - Math.abs(sun - 1) / 8);
+          const rising = sunHeight(gameNow() + 600000, here.lat, here.lon) > sun;
+          const tint = rising ? [240, 168, 186] : [236, 128, 72];   // утро розовое, вечер оранжевый
+          mix = mix.map((v, i) => v + (tint[i] - v) * warmth * 0.85);
+        }
+        const color = 'rgb(' + mix.map(Math.round).join(',') + ')';
         if (color !== fogColor) { fogColor = color; map.setPaintProperty('fog', 'fill-color', color); }
       }
       window.setInterval(updateFog, 300);
-      $('fogSlider').addEventListener('input', () => {
-        fogRadius = Number($('fogSlider').value);
-        $('fogValue').textContent = fogRadius + ' м';
-        updateFog();
-      });
 
       // Меню времени (для тестирования)
       let sliderHeld = false;
