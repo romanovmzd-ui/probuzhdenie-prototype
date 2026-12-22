@@ -32,7 +32,7 @@
     .maplibregl-canvas { outline: none; }
     /* Обычный мир: карта светлее и нейтральная. Магическое зрение: темнее и сине-фиолетовая.
        Фильтр действует только на саму карту, маркеры остаются яркими. */
-    .maplibregl-canvas { filter: brightness(1.55) saturate(.85) contrast(1.05); transition: filter .6s ease; }
+    .maplibregl-canvas { filter: none; transition: filter .6s ease; }
     #map.magic .maplibregl-canvas { filter: sepia(.9) hue-rotate(215deg) saturate(2.1) brightness(.85) contrast(1.1); }
     .maplibregl-ctrl-bottom-right { bottom: 354px; }
     .maplibregl-ctrl-group { background: rgba(14,22,41,.92); border: 1px solid var(--line); }
@@ -554,6 +554,51 @@
       }
 
       // Объёмные дома: используем слой зданий из самого стиля, если он есть. Если нет, просто ничего не добавится.
+      // ---------- Дневной вид карты (магическое зрение выключено) ----------
+      const nightPaint = new Map();   // исходные тёмные цвета, чтобы вернуть их обратно
+      function paintDay(id, prop, value) {
+        const key = id + '|' + prop;
+        if (!nightPaint.has(key)) nightPaint.set(key, [id, prop, map.getPaintProperty(id, prop)]);
+        map.setPaintProperty(id, prop, value);
+      }
+      function addGreenLayers() {
+        const layers = map.getStyle().layers;
+        const water = layers.find((l) => l['source-layer'] === 'water');
+        if (!water) return;
+        const before = layers.find((l) => ['water', 'waterway', 'transportation', 'building'].includes(l['source-layer']));
+        const green = ['wood', 'forest', 'grass', 'meadow', 'scrub', 'park', 'garden', 'cemetery', 'recreation_ground', 'village_green', 'golf_course', 'pitch', 'farmland'];
+        const byKind = ['any', ['in', ['get', 'class'], ['literal', green]], ['in', ['get', 'subclass'], ['literal', green]]];
+        [['park', null], ['landcover', byKind], ['landuse', byKind]].forEach(([name, filter]) => {
+          const layer = { id: 'day-green-' + name, type: 'fill', source: water.source, 'source-layer': name, layout: { visibility: 'none' }, paint: { 'fill-color': '#b5dc9c' } };
+          if (filter) layer.filter = filter;
+          map.addLayer(layer, before && before.id);
+        });
+      }
+      function applyTheme() {
+        if (!styleLoaded) return;
+        try {
+          if (magicVisible) {
+            nightPaint.forEach(([id, prop, value]) => map.setPaintProperty(id, prop, value));
+          } else {
+            if (!map.getLayer('day-green-park')) addGreenLayers();
+            map.getStyle().layers.forEach((l) => {
+              const src = l['source-layer'] || '';
+              if (l.id.startsWith('day-green')) return;
+              if (l.type === 'background') paintDay(l.id, 'background-color', '#ece9e2');
+              else if (l.id === 'buildings-3d') paintDay(l.id, 'fill-extrusion-color', '#bfc0c4');
+              else if (l.type === 'fill') {
+                const color = /water/.test(src) ? '#9ccff2' : src === 'building' ? '#cbccd0' : src === 'transportation' ? '#ffffff' : '#ece9e2';
+                paintDay(l.id, 'fill-color', color);
+                if (src === 'building') paintDay(l.id, 'fill-outline-color', '#a9abb1');
+              } else if (l.type === 'line') {
+                if (/water/.test(src)) paintDay(l.id, 'line-color', '#9ccff2');
+                else if (src === 'transportation') paintDay(l.id, 'line-color', /rail/.test(l.id) ? '#a8a8ad' : /case/.test(l.id) ? '#c6c1b6' : '#ffffff');
+              }
+            });
+          }
+          ['park', 'landcover', 'landuse'].forEach((n) => { if (map.getLayer('day-green-' + n)) map.setLayoutProperty('day-green-' + n, 'visibility', magicVisible ? 'none' : 'visible'); });
+        } catch (e) { console.warn('Не удалось сменить цвета карты', e); }
+      }
       function add3DBuildings() {
         try {
           const layers = map.getStyle().layers || [];
@@ -822,7 +867,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 28';
+      const BUILD = 'сборка 29';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1141,8 +1186,9 @@
         $('magicBtn').textContent = `◉ Магическое зрение: ${magicVisible ? 'ВКЛ' : 'ВЫКЛ'}`;
         objectLayers.forEach((marker) => { marker.getElement().style.display = magicVisible ? '' : 'none'; });
         applyStarsVisibility();
+        applyTheme();
         updateCollectButton();
-        $('mainHint').textContent = magicVisible ? 'Подойдите к звёздам ближе 50 м и нажмите «Собрать эмоции», чтобы пополнить ману. Нажмите на светящийся объект, чтобы исследовать его.' : 'Магический слой скрыт: звёзды и объекты не видны, и собирать их нельзя.';
+        $('mainHint').textContent = magicVisible ? 'Нажмите на сгусток эмоций ближе 50 м, чтобы обратить его и получить ману.' : 'Магический слой скрыт: сгустки и объекты не видны.';
       });
       $('resetBtn').addEventListener('click', () => {
         if (!window.confirm(currentUser ? 'Сбросить весь прогресс аккаунта? Он будет удалён и на сервере.' : 'Сбросить весь тестовый прогресс на этом устройстве?')) return;
