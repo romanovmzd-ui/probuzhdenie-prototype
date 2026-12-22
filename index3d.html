@@ -177,6 +177,7 @@
     </div>
     <div class="hint" id="mainHint">Нажмите на сгусток эмоций ближе 50 м, чтобы обратить его и получить ману.</div>
     <div class="footer-note" id="guardNote"></div>
+    <div class="footer-note" id="themeNote"></div>
     <div class="footer-note">Высоты: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles (Mapzen, AWS)</a></div>
     <div class="footer-note" id="syncNote">Не выполнен вход</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
@@ -657,13 +658,19 @@
                 paintDay(l.id, 'fill-color', color);
                 if (src === 'building') paintDay(l.id, 'fill-outline-color', '#b9bcc2');
               } else if (l.type === 'line') {
-                if (/water/.test(src)) paintDay(l.id, 'line-color', '#9ccff2');
-                else if (src === 'transportation') paintDay(l.id, 'line-color', /rail/.test(l.id) ? '#a8a8ad' : /case/.test(l.id) ? '#c6c1b6' : '#ffffff');
+                // красим все линии карты, как бы они ни назывались; свои круги вокруг игрока не трогаем
+                if (/^(accuracy|reach)/.test(l.id)) return;
+                const name = l.id + ' ' + src;
+                if (/water/.test(name)) paintDay(l.id, 'line-color', '#9ccff2');
+                else if (/boundary|admin/.test(name)) return;
+                else paintDay(l.id, 'line-color', /rail/.test(name) ? '#a8a8ad' : /case/.test(name) ? '#b7b3a6' : '#f4f0e4');
               }
             });
           }
           map.getStyle().layers.filter((l) => l.id.startsWith('day-')).forEach((l) => map.setLayoutProperty(l.id, 'visibility', magicVisible ? 'none' : 'visible'));
-        } catch (e) { console.warn('Не удалось сменить цвета карты', e); }
+          const lines = map.getStyle().layers.filter((l) => l.type === 'line' && !l.id.startsWith('day-'));
+          $('themeNote').textContent = magicVisible ? '' : 'Линии карты: ' + lines.length + ' · ' + Array.from(new Set(lines.map((l) => l['source-layer'] || l.id))).join(', ');
+        } catch (e) { console.warn('Не удалось сменить цвета карты', e); $('themeNote').textContent = 'Ошибка цветов: ' + e.message; }
       }
       function add3DBuildings() {
         try {
@@ -933,7 +940,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 32';
+      const BUILD = 'сборка 33';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
