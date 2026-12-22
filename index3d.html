@@ -201,8 +201,6 @@
       <button type="button" data-speed="100">×100</button>
       <button type="button" id="timeNow">Сейчас</button>
     </div>
-    <div class="time-note">Насыщенность: <b id="satValue">190%</b></div>
-    <input id="satSlider" type="range" min="100" max="190" step="5" value="190" aria-label="Насыщенность">
     <div class="time-note">Осветление ночи: <b id="liftValue">25%</b></div>
     <input id="liftSlider" type="range" min="0" max="60" step="5" value="25" aria-label="Осветление ночи">
     <div class="time-note" id="timeNote"></div>
@@ -622,8 +620,8 @@
         const src = layer['source-layer'] || '', name = layer.id + ' ' + src;
         if (layer.type === 'background') return rgb('#1d2a33');
         if (/water/.test(name)) return rgb('#152e4c');
-        if (src === 'building') return rgb('#465066');
-        if (src === 'transportation') return rgb(/case/.test(name) ? '#2b3038' : /rail/.test(name) ? '#4a4d57' : '#666b78');
+        if (src === 'building') return rgb('#6d7a99');
+        if (src === 'transportation') return rgb(/case/.test(name) ? '#3a414e' : /rail/.test(name) ? '#7d8292' : '#b4bac9');
         if (/boundary/.test(name)) return rgb('#3a4452');
         return rgb(day[1] > day[0] + 4 && day[1] > day[2] ? '#1c3a2b' : '#232f38');
       }
@@ -937,7 +935,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 37';
+      const BUILD = 'сборка 38';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1234,11 +1232,6 @@
       document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => { setClock(gameNow(), Number(b.dataset.speed)); tickClock(); }));
       $('timeNow').addEventListener('click', () => { setClock(Date.now(), 1); tickClock(); });
       window.setInterval(tickClock, 500);
-      $('satSlider').addEventListener('input', () => {
-        saturation = Number($('satSlider').value) / 100;
-        $('satValue').textContent = $('satSlider').value + '%';
-        if (!magicVisible) applyTheme();
-      });
       $('liftSlider').addEventListener('input', () => {
         nightLift = Number($('liftSlider').value) / 100;
         $('liftValue').textContent = $('liftSlider').value + '%';
