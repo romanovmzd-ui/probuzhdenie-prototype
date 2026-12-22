@@ -201,6 +201,8 @@
       <button type="button" data-speed="100">×100</button>
       <button type="button" id="timeNow">Сейчас</button>
     </div>
+    <div class="time-note">Туман начинается в <b id="fogValue">600 м</b></div>
+    <input id="fogSlider" type="range" min="200" max="2000" step="100" value="600" aria-label="Радиус тумана">
     <div class="time-note" id="timeNote"></div>
   </section>
 
@@ -951,7 +953,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 41';
+      const BUILD = 'сборка 42';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1220,6 +1222,43 @@
       $('panelToggle').addEventListener('click', () => setPanel(!$('mainPanel').classList.contains('collapsed')));
       setPanel(window.innerWidth < 700);   // на телефоне сразу свёрнуто
       if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--panel-h', $('mainPanel').offsetHeight + 'px')).observe($('mainPanel'));
+
+      // ---------- Туман вокруг игрока ----------
+      let fogRadius = 600, fogKey = '', fogColor = '';
+      // 12 наложенных колец: каждое чуть плотнее прикрывает карту, край получается мягким
+      function fogData(lat, lon) {
+        const outer = [[lon - 3, lat - 2], [lon + 3, lat - 2], [lon + 3, lat + 2], [lon - 3, lat + 2], [lon - 3, lat - 2]];
+        const features = Array.from({ length: 12 }, (_, i) => {
+          const radius = fogRadius * (1 + 0.6 * i / 11);
+          const hole = Array.from({ length: 73 }, (_, k) => {
+            const a = -2 * Math.PI * (k % 72) / 72;
+            return [lon + radius * Math.cos(a) / (111320 * Math.cos(lat * Math.PI / 180)), lat + radius * Math.sin(a) / 111320];
+          });
+          return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [outer, hole] } };
+        });
+        return { type: 'FeatureCollection', features };
+      }
+      function updateFog() {
+        if (!styleLoaded) return;
+        const here = playerPosition || { lat: map.getCenter().lat, lon: map.getCenter().lng };
+        if (!map.getSource('fog')) {
+          map.addSource('fog', { type: 'geojson', data: EMPTY_FC });
+          map.addLayer({ id: 'fog', type: 'fill', source: 'fog', paint: { 'fill-color': '#0b1022', 'fill-opacity': 0.23, 'fill-antialias': false } });
+          fogKey = fogColor = '';
+        }
+        const key = here.lat.toFixed(5) + ' ' + here.lon.toFixed(5) + ' ' + fogRadius;
+        if (key !== fogKey) { fogKey = key; map.getSource('fog').setData(fogData(here.lat, here.lon)); }
+        // на обычной карте днём дымка светлая, ночью тёмная; в магическом режиме всегда тёмная
+        const level = magicVisible ? 0 : daylight();
+        const color = 'rgb(' + [[11, 226], [16, 232], [34, 238]].map(([night, day]) => Math.round(night + (day - night) * level)).join(',') + ')';
+        if (color !== fogColor) { fogColor = color; map.setPaintProperty('fog', 'fill-color', color); }
+      }
+      window.setInterval(updateFog, 300);
+      $('fogSlider').addEventListener('input', () => {
+        fogRadius = Number($('fogSlider').value);
+        $('fogValue').textContent = fogRadius + ' м';
+        updateFog();
+      });
 
       // Меню времени (для тестирования)
       let sliderHeld = false;
