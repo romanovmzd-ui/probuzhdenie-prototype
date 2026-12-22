@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1020">
   <meta name="description" content="Технический прототип геолокационной игры: карта, GPS и магические объекты.">
-  <title>Пробуждение — прототип 0.1 · 3D</title>
+  <title>Пробуждение — прототип 0.1</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <style>
     :root {
@@ -154,7 +154,7 @@
   <header class="topbar">
     <div class="brand">
       <div class="brand-title">ПРОБУЖДЕНИЕ</div>
-      <div class="brand-sub">ТЕХНИЧЕСКИЙ ПРОТОТИП · 0.1 · 3D</div>
+      <div class="brand-sub">ТЕХНИЧЕСКИЙ ПРОТОТИП · 0.1</div>
     </div>
     <div class="top-actions">
       <button class="primary" id="locateBtn">◎ Моё местоположение</button>
@@ -184,12 +184,10 @@
     </div>
     <div class="toolbar">
       <button class="primary" id="magicBtn">◉ Магическое зрение: ВКЛ</button>
-      <button id="terrainBtn" type="button">⛰ Рельеф: ВЫКЛ</button>
       <button id="resetBtn">Сбросить тест</button>
     </div>
     <div class="hint" id="mainHint">Нажмите на сгусток эмоций ближе 50 м, чтобы обратить его и получить ману.</div>
     <div class="footer-note" id="guardNote"></div>
-    <div class="footer-note">Высоты: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles (Mapzen, AWS)</a></div>
     <div class="footer-note" id="syncNote">Не выполнен вход</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
   </section>
@@ -278,9 +276,9 @@
         style: STYLE_URL,
         center: toLngLat(DEFAULT_CENTER),
         zoom: 17,
-        pitch: 60,
+        pitch: 45,
         bearing: 0,
-        maxPitch: 70,
+        maxPitch: 65,
         minZoom: 16.5,
         maxZoom: 18.5,
         dragPan: false,          // карту нельзя сдвинуть в сторону
@@ -331,7 +329,7 @@
         window.addEventListener('pointerup', end);
         window.addEventListener('pointercancel', end);
       })();
-      map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+      map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'bottom-right');
 
       let styleLoaded = false;
       const pendingCircles = {};
@@ -517,7 +515,7 @@
       function startTwinkle() {
         if (twinkleTimer) return;
         twinkleTimer = window.setInterval(() => {
-          if (!styleLoaded || !magicVisible || document.hidden || map.getTerrain()) return;   // с рельефом не мерцаем: слишком тяжело
+          if (!styleLoaded || !magicVisible || document.hidden) return;
           const t = performance.now() / 1000;
           for (let k = 0; k < 3; k++) {
             if (!map.getLayer('stars-' + k)) continue;
@@ -694,7 +692,6 @@
               const src = l['source-layer'] || '';
               if (l.id.startsWith('day-')) return;
               if (l.type === 'background') paintDay(l.id, 'background-color', shade('#c2e2bd', '#1f332f'));
-              else if (l.id === 'buildings-3d') paintDay(l.id, 'fill-extrusion-color', shade('#fbfbf8', '#4b5469'));
               else if (l.type === 'fill') {
                 const color = /water/.test(src) ? shade('#9ccff2', '#152e4c') : src === 'building' ? shade('#ffffff', '#4b5469') : src === 'transportation' ? shade('#ffffff', '#666b78') : shade('#c2e2bd', '#1f332f');
                 paintDay(l.id, 'fill-color', color);
@@ -713,21 +710,6 @@
           map.getStyle().layers.filter((l) => l.id.startsWith('day-')).forEach((l) => map.setLayoutProperty(l.id, 'visibility', magicVisible ? 'none' : 'visible'));
         } catch (e) { console.warn('Не удалось сменить цвета карты', e); }
       }
-      function add3DBuildings() {
-        try {
-          const layers = map.getStyle().layers || [];
-          const bl = layers.find((l) => l['source-layer'] && /building/i.test(l['source-layer']));
-          if (!bl) return;
-          map.addLayer({
-            id: 'buildings-3d', type: 'fill-extrusion', source: bl.source, 'source-layer': bl['source-layer'], minzoom: 14,
-            paint: {
-              'fill-extrusion-color': '#3a3f6b',
-              'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 12],
-              'fill-extrusion-opacity': 0.85
-            }
-          });
-        } catch (e) { console.warn('3D-здания не добавились', e); }
-      }
       map.on('load', () => {
         styleLoaded = true;
         map.addSource('accuracy', { type: 'geojson', data: pendingCircles.accuracy || EMPTY_FC });
@@ -735,7 +717,6 @@
         map.addLayer({ id: 'accuracy-fill', type: 'fill', source: 'accuracy', paint: { 'fill-color': '#67adff', 'fill-opacity': 0.08 } });
         map.addLayer({ id: 'accuracy-line', type: 'line', source: 'accuracy', paint: { 'line-color': '#67adff', 'line-opacity': 0.45, 'line-width': 1 } });
         map.addLayer({ id: 'reach-line', type: 'line', source: 'reach', paint: { 'line-color': '#b9a4ff', 'line-opacity': 0.7, 'line-width': 1.5, 'line-dasharray': [2, 2] } });
-        add3DBuildings();
         try {
           map.addImage('star', makeStarImage(), { pixelRatio: 2 });
           map.addSource('stars', { type: 'geojson', data: EMPTY_FC });
@@ -1250,19 +1231,6 @@
       $('panelToggle').addEventListener('click', () => setPanel(!$('mainPanel').classList.contains('collapsed')));
       setPanel(window.innerWidth < 700);   // на телефоне сразу свёрнуто
       if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--panel-h', $('mainPanel').offsetHeight + 'px')).observe($('mainPanel'));
-
-      // Рельеф: высоты подгружаются только после включения кнопки
-      let terrainOn = false;
-      $('terrainBtn').addEventListener('click', () => {
-        if (!styleLoaded) { toast('Карта ещё загружается.'); return; }
-        terrainOn = !terrainOn;
-        if (terrainOn && !map.getSource('dem')) {
-          map.addSource('dem', { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 12,
-            tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'] });
-        }
-        map.setTerrain(terrainOn ? { source: 'dem', exaggeration: 1.5 } : null);
-        $('terrainBtn').textContent = terrainOn ? '⛰ Рельеф: ВКЛ' : '⛰ Рельеф: ВЫКЛ';
-      });
 
       // Меню времени (для тестирования)
       let sliderHeld = false;
