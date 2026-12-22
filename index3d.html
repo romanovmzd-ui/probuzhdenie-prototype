@@ -939,6 +939,10 @@
               this.crystalGroup.add(shard);
             });
 
+            // В custom layer матрица камеры MapLibre уже содержит геопривязку модели.
+            // Отключаем frustum culling, чтобы Three.js не отсекал геометрию по обычной камере.
+            this.scene.traverse((object) => { if (object.isMesh) object.frustumCulled = false; });
+
             // Three.js использует тот же WebGL-контекст, что и MapLibre: отдельный canvas не создаётся.
             this.renderer = new T.WebGLRenderer({ canvas: mapInstance.getCanvas(), context: gl, antialias: true });
             this.renderer.autoClear = false;
@@ -951,7 +955,7 @@
             this.targetObject = obj || null;
             this.origin = obj && obj.latlng ? [obj.latlng[1], obj.latlng[0]] : null;
             this.setFound(!!isFound);
-            this.mapRef && this.mapRef.triggerRepaint();
+            if (this.mapRef) this.mapRef.triggerRepaint();
           },
           setVisible(value) {
             this.visible = !!value;
@@ -974,16 +978,30 @@
             // Большая touch-зона учитывает высоту кристалла над точкой основания.
             return dx * dx + dy * dy <= 46 * 46;
           },
-          render(gl, args) {
+          // MapLibre GL JS 4.7.1 передаёт матрицу камеры вторым аргументом:
+          // render(gl, matrix, options). Более новые версии передают объект args.
+          // Поддерживаем обе сигнатуры, чтобы слой не пропадал при обновлении MapLibre.
+          render(gl, matrixOrArgs, options) {
             if (!this.origin || !this.visible || document.hidden || !this.renderer) return;
-            const mainMatrix = args && args.defaultProjectionData && args.defaultProjectionData.mainMatrix;
+            let mainMatrix = null;
+            if (matrixOrArgs && matrixOrArgs.defaultProjectionData && matrixOrArgs.defaultProjectionData.mainMatrix) {
+              mainMatrix = matrixOrArgs.defaultProjectionData.mainMatrix;
+            } else if (matrixOrArgs && (Array.isArray(matrixOrArgs) || ArrayBuffer.isView(matrixOrArgs)) && matrixOrArgs.length === 16) {
+              mainMatrix = matrixOrArgs;
+            } else if (options && options.defaultProjectionData && options.defaultProjectionData.mainMatrix) {
+              mainMatrix = options.defaultProjectionData.mainMatrix;
+            }
             if (!mainMatrix) return;
-            const coord = maplibregl.MercatorCoordinate.fromLngLat(this.origin, 0);
+            // Небольшой подъём над поверхностью исключает z-fighting с плоской картой.
+            const coord = maplibregl.MercatorCoordinate.fromLngLat(this.origin, 0.15);
             const scale = coord.meterInMercatorCoordinateUnits();
+            // В масштабе карты 1: примерно 5-6 px по высоте; увеличиваем модель,
+            // чтобы узел был заметен на телефоне без чрезмерного приближения.
+            const visualScale = 3.0;
             const mapMatrix = new T.Matrix4().fromArray(mainMatrix);
             const modelMatrix = new T.Matrix4()
               .makeTranslation(coord.x, coord.y, coord.z)
-              .scale(new T.Vector3(scale, -scale, scale))
+              .scale(new T.Vector3(scale * visualScale, -scale * visualScale, scale * visualScale))
               .multiply(new T.Matrix4().makeRotationX(Math.PI / 2));
             this.camera.projectionMatrix.copy(mapMatrix.multiply(modelMatrix));
             this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
