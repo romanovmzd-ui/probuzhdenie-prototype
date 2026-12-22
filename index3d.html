@@ -201,8 +201,8 @@
       <button type="button" data-speed="100">×100</button>
       <button type="button" id="timeNow">Сейчас</button>
     </div>
-    <div class="time-note">Осветление ночи: <b id="liftValue">25%</b></div>
-    <input id="liftSlider" type="range" min="0" max="60" step="5" value="25" aria-label="Осветление ночи">
+    <div class="time-note">Осветление ночи: <b id="liftValue">10%</b></div>
+    <input id="liftSlider" type="range" min="0" max="60" step="5" value="10" aria-label="Осветление ночи">
     <div class="time-note" id="timeNote"></div>
   </section>
 
@@ -602,7 +602,7 @@
       // ---------- Обычная карта: CARTO Voyager без подписей, усиленный контраст ----------
       const VOYAGER_URL = `https://basemaps.cartocdn.com/gl/voyager-nolabels-gl-style/style.json?key=${CARTO_KEY}`;
       let saturation = 1.9;
-      let nightLift = 0.25;     // насколько ночь высветлена в сторону дня (0 = самая тёмная)
+      let nightLift = 0.1;     // насколько ночь высветлена в сторону дня (0 = самая тёмная)
       let baseLayers = [];      // слои тёмной темы и их исходная видимость
       let dayLayers = null;     // слои Voyager: [{ id, paint, night }]
       let dayLoading = false;
@@ -618,12 +618,12 @@
       // цвет ночью зависит от того, что это: вода, дом, дорога, зелень, суша
       function nightColor(layer, day) {
         const src = layer['source-layer'] || '', name = layer.id + ' ' + src;
-        if (layer.type === 'background') return rgb('#1d2a33');
-        if (/water/.test(name)) return rgb('#152e4c');
+        if (layer.type === 'background') return rgb('#121a2e');
+        if (/water/.test(name)) return rgb('#124a80');
         if (src === 'building') return rgb('#6d7a99');
         if (src === 'transportation') return rgb(/case/.test(name) ? '#3a414e' : /rail/.test(name) ? '#7d8292' : '#b4bac9');
         if (/boundary/.test(name)) return rgb('#3a4452');
-        return rgb(day[1] > day[0] + 4 && day[1] > day[2] ? '#1c3a2b' : '#232f38');
+        return rgb(day[1] > day[0] + 4 && day[1] > day[2] ? '#17462f' : '#172136');
       }
       function themeColor(layer, text) {
         const c = parseColor(text);
@@ -639,6 +639,26 @@
         if (Array.isArray(value)) return value.map((v) => recolor(layer, v));
         if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, recolor(layer, v)]));
         return value;
+      }
+      // Ночные дома и дороги: свои непрозрачные слои поверх карты, проявляются вместе с темнотой
+      const NIGHT_IDS = ['night-buildings', 'night-roads'];
+      function addNightLayers() {
+        const water = map.getStyle().layers.find((l) => l['source-layer'] === 'water');
+        if (!water || map.getLayer(NIGHT_IDS[0])) return;
+        const before = map.getLayer('accuracy-fill') ? 'accuracy-fill' : undefined;
+        map.addLayer({ id: 'night-buildings', type: 'fill', source: water.source, 'source-layer': 'building', minzoom: 13,
+          layout: { visibility: 'none' },
+          paint: { 'fill-color': '#4c5a7d', 'fill-outline-color': '#9aabd6', 'fill-opacity': 0 } }, before);
+        const byClass = (main, middle, street, other) => ['match', ['get', 'class'],
+          ['motorway', 'trunk', 'primary'], main, ['secondary', 'tertiary'], middle, ['minor', 'service'], street, other];
+        map.addLayer({ id: 'night-roads', type: 'line', source: water.source, 'source-layer': 'transportation',
+          filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'path', 'track']]],
+          layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': byClass('#ffd873', '#f4bd58', '#d99c48', '#a87c45'),
+            'line-width': ['interpolate', ['linear'], ['zoom'], 12, byClass(2, 1.4, 0.8, 0.4), 16, byClass(7, 5, 3, 1.4), 19, byClass(22, 17, 11, 4)],
+            'line-opacity': 0
+          } }, before);
       }
       async function loadVoyager() {
         if (dayLayers || dayLoading) return;
@@ -658,6 +678,7 @@
             added.push({ id: layer.id, paint, source: l });
           });
           dayLayers = added;
+          addNightLayers();
           applyTheme();
         } catch (e) {
           console.warn('Voyager не загрузился', e);
@@ -677,6 +698,13 @@
             });
           }
           (dayLayers || []).forEach(({ id }) => map.setLayoutProperty(id, 'visibility', magicVisible ? 'none' : 'visible'));
+          if (map.getLayer('night-roads')) {
+            NIGHT_IDS.forEach((id) => map.setLayoutProperty(id, 'visibility', magicVisible ? 'none' : 'visible'));
+            map.setPaintProperty('night-buildings', 'fill-opacity', 1 - lightLevel);
+            map.setPaintProperty('night-roads', 'line-opacity', 1 - lightLevel);
+          }
+          // заливка круга точности GPS на обычной карте только мешает, оставляем тонкую линию
+          if (map.getLayer('accuracy-fill')) map.setLayoutProperty('accuracy-fill', 'visibility', magicVisible ? 'visible' : 'none');
           baseLayers.forEach(([id, visibility]) => map.setLayoutProperty(id, 'visibility', magicVisible ? visibility : 'none'));
         } catch (e) { console.warn('Не удалось сменить цвета карты', e); }
       }
@@ -935,7 +963,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 38';
+      const BUILD = 'сборка 39';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
