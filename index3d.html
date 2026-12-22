@@ -123,6 +123,11 @@
     .other-player { width: 20px; height: 20px; border-radius: 50%; background: #ff3347; border: 3px solid #fff; box-shadow: 0 0 12px #ff3347; z-index: 5; pointer-events: none; }
     .other-label { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 2px 7px; border-radius: 6px; background: rgba(20,8,12,.9); color: #fff; font-size: 11px; }
     #orbCard button:disabled { opacity: .35; filter: grayscale(1); }
+    #panelToggle { display: block; width: 100%; margin: -6px 0 6px; padding: 6px; font-size: 12px; }
+    .bottom-panel.collapsed .stats, .bottom-panel.collapsed .hint, .bottom-panel.collapsed .footer-note, .bottom-panel.collapsed #resetBtn { display: none; }
+    .bottom-panel.collapsed .toolbar { margin-top: 8px; }
+    .bottom-panel.collapsed #magicBtn { flex: 1; }
+    @media (max-width: 699px) { .maplibregl-ctrl-bottom-right { bottom: calc(var(--panel-h, 344px) + 20px); } .legend { display: none; } }
   </style>
 </head>
 <body>
@@ -157,6 +162,7 @@
   </div>
 
   <section class="bottom-panel" id="mainPanel">
+    <button id="panelToggle" type="button"></button>
     <div class="mana"><div class="mana-top"><span>Мана</span><b id="manaValue">0 / 100</b></div><div class="mana-bar"><div class="mana-fill" id="manaFill"></div></div></div>
     
     <div class="stats">
@@ -168,7 +174,7 @@
       <button class="primary" id="magicBtn">◉ Магическое зрение: ВКЛ</button>
       <button id="resetBtn">Сбросить тест</button>
     </div>
-    <div class="hint" id="mainHint">Подойдите к звёздам ближе 50 м и нажмите «Собрать эмоции», чтобы пополнить ману. Нажмите на светящийся объект, чтобы исследовать его.</div>
+    <div class="hint" id="mainHint">Нажмите на сгусток эмоций ближе 50 м, чтобы обратить его и получить ману.</div>
     <div class="footer-note" id="guardNote"></div>
     <div class="footer-note" id="syncNote">Не выполнен вход</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
@@ -249,6 +255,12 @@
         pitch: 60,
         bearing: 0,
         maxPitch: 70,
+        minZoom: 16.5,
+        maxZoom: 18.5,
+        dragPan: false,          // карту нельзя сдвинуть в сторону
+        keyboard: false,
+        boxZoom: false,
+        doubleClickZoom: false,
         attributionControl: false,
         // Ключ CARTO нужен на каждом адресе basemaps.cartocdn.com (стиль, плитки, шрифты, значки)
         transformRequest: (url) => {
@@ -257,6 +269,9 @@
           }
         }
       });
+      // приближение и поворот — только вокруг центра, то есть вокруг игрока
+      map.scrollZoom.enable({ around: 'center' });
+      map.touchZoomRotate.enable({ around: 'center' });
       map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 
       let styleLoaded = false;
@@ -661,7 +676,9 @@
         setCircle('reach', coords.latitude, coords.longitude, COLLECT_RADIUS);
         ensureRoadsAround(coords.latitude, coords.longitude, 150, true);
         updateCollectButton();
+        // камера всегда следует за игроком; во время жеста двумя пальцами не перебиваем его
         if (pan) map.easeTo({ center: lngLat, zoom: 17, duration: 800 });
+        else if (!map.isZooming() && !map.isRotating()) map.easeTo({ center: lngLat, duration: 500 });
         refreshMapSize();
         if (!objectsInitializedAt) createObjectMarkers([coords.latitude, coords.longitude]);
         updateSelectedSheet();
@@ -769,7 +786,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 23';
+      const BUILD = 'сборка 24';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1030,6 +1047,14 @@
         }
       }
       window.setInterval(syncPlayers, 3000);
+
+      function setPanel(collapsed) {
+        $('mainPanel').classList.toggle('collapsed', collapsed);
+        $('panelToggle').textContent = collapsed ? '▴ Развернуть меню' : '▾ Свернуть меню';
+      }
+      $('panelToggle').addEventListener('click', () => setPanel(!$('mainPanel').classList.contains('collapsed')));
+      setPanel(window.innerWidth < 700);   // на телефоне сразу свёрнуто
+      if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--panel-h', $('mainPanel').offsetHeight + 'px')).observe($('mainPanel'));
 
       $('welcomeBuild').textContent = 'Версия 0.3 · ' + BUILD;
       showWelcome('');
