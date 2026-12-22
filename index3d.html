@@ -601,7 +601,6 @@
     "parks": "#b0e58a",
     "water": "#72b9e9",
     "buildingFill": "#e8e8e8",
-    "buildingOutline": "#669254",
     "roadCasing": "#b7b3a6",
     "mainRoad": "#ffffff",
     "minorRoad": "#f4f0e4",
@@ -624,7 +623,6 @@
     "parks": "#3c6757",
     "water": "#152e4c",
     "buildingFill": "#67675f",
-    "buildingOutline": "#404040",
     "roadCasing": "#969696",
     "mainRoad": "#666b78",
     "minorRoad": "#666b78",
@@ -710,36 +708,6 @@
         });
       }
 
-      // Единственный видимый контур зданий: отдельный более толстый серый слой.
-      // Поддерживаем и старое имя source-layer "building", и актуальное "buildings".
-      function isBuildingSourceLayer(sourceLayer) {
-        return sourceLayer === 'building' || sourceLayer === 'buildings';
-      }
-      function addBuildingOutlineLayer() {
-        if (map.getLayer('day-building-outline')) return;
-        const layers = map.getStyle().layers || [];
-        let building = null;
-        for (let i = 0; i < layers.length; i++) {
-          if (layers[i].type === 'fill' && isBuildingSourceLayer(layers[i]['source-layer'])) {
-            building = layers[i];
-          }
-        }
-        if (!building) return;
-        const buildingIndex = layers.findIndex((l) => l.id === building.id);
-        const before = layers[buildingIndex + 1];
-        map.addLayer({
-          id: 'day-building-outline',
-          type: 'line',
-          source: building.source,
-          'source-layer': building['source-layer'],
-          layout: { visibility: 'none', 'line-join': 'round', 'line-cap': 'round' },
-          paint: {
-            'line-color': MAP_COLORS.day.buildingOutline,
-            'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1.7, 17, 2.8, 19, 3.5],
-            'line-opacity': 1
-          }
-        }, before && before.id);
-      }
       // ---------- Время суток (влияет только на цвета обычной карты) ----------
       let clockBase = Date.now(), clockStarted = Date.now(), clockSpeed = 1;
       function gameNow() { return clockBase + (Date.now() - clockStarted) * clockSpeed; }
@@ -816,7 +784,6 @@
             });
           } else {
             if (!map.getLayer('day-green-natural') && !map.getLayer('day-green-park')) addGreenLayers();
-            addBuildingOutlineLayer();
 
             map.getStyle().layers.forEach((l) => {
               const src = l['source-layer'] || '';
@@ -832,16 +799,15 @@
                 else if (/^(roads|transportation)$/.test(src)) color = paletteColor(roadPaletteKey(l));
                 paintDay(l.id, 'fill-color', color);
                 if (isBuildingSourceLayer(src)) {
-                  // У исходного CARTO fill-слоя отключаем собственный контур:
-                  // единственную видимую обводку рисует day-building-outline.
-                  // Цвет заливки вместо прозрачности исключает тонкую кайму на стыках.
+                  // Контур заливки совпадает с заливкой: видимой обводки нет.
+                  // Это также убирает тонкую кайму на стыках полигонов.
                   paintDay(l.id, 'fill-outline-color', paletteColor('buildingFill'));
                 }
               } else if (l.type === 'line') {
                 const name = `${l.id} ${src}`.toLowerCase();
                 if (isBuildingSourceLayer(src)) {
-                  // Штатные line-обводки зданий CARTO скрываем, чтобы не было двойного контура.
-                  // paintDay запоминает исходное значение и возвращает его в магическом режиме.
+                  // Скрываем линейные контуры зданий в обычном режиме.
+                  // Исходная видимость восстанавливается в магическом режиме.
                   paintDay(l.id, 'line-opacity', 0);
                 } else if (/water/.test(name)) {
                   paintDay(l.id, 'line-color', paletteColor('water'));
@@ -869,12 +835,6 @@
             greenColors.forEach(([id, color]) => {
               if (map.getLayer(id)) map.setPaintProperty(id, 'fill-color', color);
             });
-
-            // Отдельный контур зданий, добавленный поверх базового слоя.
-            if (map.getLayer('day-building-outline')) {
-              map.setPaintProperty('day-building-outline', 'line-color', paletteColor('buildingOutline'));
-              map.setLayoutProperty('day-building-outline', 'visibility', 'visible');
-            }
 
           }
           // Цвет круга точности GPS зависит от дневной/ночной палитры в обоих режимах зрения.
