@@ -47,10 +47,16 @@
     }
     .maplibregl-map { font: inherit; }
     .maplibregl-canvas { outline: none; }
-    /* Основная карта — CARTO Voyager без подписей. Магическое зрение накладывает
-       сине-фиолетовый фильтр поверх базовой карты; HTML-маркеры остаются яркими. */
-    .maplibregl-canvas { filter: none; transition: filter .6s ease; }
-    #map.magic .maplibregl-canvas { filter: sepia(.9) hue-rotate(215deg) saturate(2.1) brightness(.85) contrast(1.1); }
+    /* CARTO Voyager без подписей — базовая карта. Общий фильтр насыщенности и
+       освещения меняется от игрового дня к ночи; магическое зрение добавляется сверху. */
+    .maplibregl-canvas {
+      filter: var(--map-daynight-filter, saturate(1.65) contrast(1.09) brightness(1.04));
+      transition: filter .6s ease;
+    }
+    #map.magic .maplibregl-canvas {
+      filter: var(--map-daynight-filter, saturate(1.65) contrast(1.09) brightness(1.04))
+              sepia(.9) hue-rotate(215deg) saturate(2.1) brightness(.85) contrast(1.1);
+    }
     .maplibregl-ctrl-bottom-right { bottom: 354px; }
     .maplibregl-ctrl-group { background: rgba(14,22,41,.92); border: 1px solid var(--line); }
     .maplibregl-ctrl-group button { background-color: transparent; border-color: var(--line); box-shadow: none; }
@@ -662,6 +668,20 @@
         return t * t * (3 - 2 * t);
       }
       let lightLevel = 1;
+      // Общий визуальный фильтр Voyager. Значения можно подстроить здесь:
+      // day.saturation усиливает цвета днём; night.brightness затемняет карту ночью.
+      const MAP_VISUAL_FILTERS = {
+        day:   { saturation: 1.65, contrast: 1.09, brightness: 1.04 },
+        night: { saturation: 1.35, contrast: 1.16, brightness: 0.72 }
+      };
+      function syncMapVisualFilter() {
+        const mix = (a, b) => b + (a - b) * lightLevel;
+        const saturation = mix(MAP_VISUAL_FILTERS.day.saturation, MAP_VISUAL_FILTERS.night.saturation);
+        const contrast = mix(MAP_VISUAL_FILTERS.day.contrast, MAP_VISUAL_FILTERS.night.contrast);
+        const brightness = mix(MAP_VISUAL_FILTERS.day.brightness, MAP_VISUAL_FILTERS.night.brightness);
+        const filter = `saturate(${saturation.toFixed(3)}) contrast(${contrast.toFixed(3)}) brightness(${brightness.toFixed(3)})`;
+        document.documentElement.style.setProperty('--map-daynight-filter', filter);
+      }
       function shade(day, night) {
         const part = (c, i) => parseInt(c.slice(1 + i * 2, 3 + i * 2), 16);
         return '#' + [0, 1, 2].map((i) => Math.round(part(night, i) + (part(day, i) - part(night, i)) * lightLevel).toString(16).padStart(2, '0')).join('');
@@ -701,6 +721,7 @@
         if (!styleLoaded) return;
         try {
           lightLevel = daylight();
+          syncMapVisualFilter();
           syncPaletteCss();
           if (map.hasImage('star')) map.updateImage('star', makeStarImage());
           if (map.getLayer('accuracy-fill')) {
@@ -1244,7 +1265,7 @@
         $('timePhase').textContent = level > 0.95 ? 'день' : (level < 0.05 ? 'ночь' : 'сумерки');
         if (!sliderHeld) $('timeSlider').value = d.getHours() * 60 + d.getMinutes();
         document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === clockSpeed));
-        $('timeNote').textContent = 'Базовая карта CARTO Voyager остаётся неизменной; игровое время влияет на цвета игровых эффектов.';
+        $('timeNote').textContent = 'Фильтр карты плавно меняет насыщенность, контраст и яркость от дня к ночи; магическое зрение накладывается поверх.';
       }
       function tickClock() {
         renderClock();
