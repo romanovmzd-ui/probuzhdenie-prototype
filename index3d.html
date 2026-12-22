@@ -583,77 +583,60 @@
         if (!nightPaint.has(key)) nightPaint.set(key, [id, prop, map.getPaintProperty(id, prop)]);
         map.setPaintProperty(id, prop, value);
       }
+      // Зелёные зоны берём из векторных тайлов CARTO — без отдельных запросов к Overpass.
+      // Поэтому парки и леса появляются вместе с основной картой.
       function addGreenLayers() {
         const layers = map.getStyle().layers;
-        const water = layers.find((l) => l['source-layer'] === 'water');
-        if (!water) return;
+        const reference = layers.find((l) => l['source-layer'] === 'water');
+        if (!reference) return;
         const before = layers.find((l) => ['water', 'waterway', 'transportation', 'building'].includes(l['source-layer']));
-        const green = ['wood', 'forest', 'grass', 'meadow', 'scrub', 'park', 'garden', 'cemetery', 'recreation_ground', 'village_green', 'golf_course', 'pitch', 'farmland'];
-        const byKind = ['any', ['in', ['get', 'class'], ['literal', green]], ['in', ['get', 'subclass'], ['literal', green]]];
+        const greenKinds = [
+          'wood', 'forest', 'grass', 'meadow', 'scrub', 'park', 'garden',
+          'cemetery', 'recreation_ground', 'village_green', 'golf_course',
+          'pitch', 'farmland', 'nature_reserve', 'national_park', 'grassland'
+        ];
+        const byKind = ['any',
+          ['in', ['get', 'class'], ['literal', greenKinds]],
+          ['in', ['get', 'subclass'], ['literal', greenKinds]]
+        ];
         [['park', null], ['landcover', byKind], ['landuse', byKind]].forEach(([name, filter]) => {
-          const layer = { id: 'day-green-' + name, type: 'fill', source: water.source, 'source-layer': name, layout: { visibility: 'none' }, paint: { 'fill-color': '#9fd09a' } };
+          const id = 'day-green-' + name;
+          if (map.getLayer(id)) return;
+          const layer = {
+            id, type: 'fill', source: reference.source, 'source-layer': name,
+            layout: { visibility: 'none' },
+            paint: { 'fill-color': '#9fdc83', 'fill-opacity': 0.9, 'fill-antialias': true }
+          };
           if (filter) layer.filter = filter;
           map.addLayer(layer, before && before.id);
         });
-        map.addSource('osm-green', { type: 'geojson', data: EMPTY_FC });
-        map.addLayer({ id: 'day-green-osm', type: 'fill', source: 'osm-green', layout: { visibility: 'none' }, paint: { 'fill-color': '#9fd09a' } }, before && before.id);
-        drawGreen();
       }
-      // Зелёные зоны берём напрямую из OpenStreetMap: те же участки, где загружены дороги
-      const greenShapes = new Map(), greenAsked = new Set();
-      // соединяет куски границы большого парка в замкнутые контуры
-      function joinRings(parts) {
-        const rings = [], same = (a, b) => a[0] === b[0] && a[1] === b[1];
-        while (parts.length) {
-          let ring = parts.pop();
-          for (let added = true; added && !same(ring[0], ring[ring.length - 1]);) {
-            added = false;
-            for (let i = 0; i < parts.length; i++) {
-              const end = ring[ring.length - 1], part = parts[i];
-              if (same(part[0], end)) ring = ring.concat(part.slice(1));
-              else if (same(part[part.length - 1], end)) ring = ring.concat(part.slice(0, -1).reverse());
-              else continue;
-              parts.splice(i, 1); added = true; break;
-            }
+
+      // Отдельный контур поверх заливки зданий: fill-outline-color сам по себе
+      // не позволяет задать толщину линии.
+      function addBuildingOutlineLayer() {
+        if (map.getLayer('day-building-outline')) return;
+        const layers = map.getStyle().layers;
+        let buildingIndex = -1;
+        for (let i = 0; i < layers.length; i++) {
+          if (layers[i].type === 'fill' && layers[i]['source-layer'] === 'building') buildingIndex = i;
+        }
+        if (buildingIndex < 0) return;
+        const building = layers[buildingIndex];
+        const before = layers[buildingIndex + 1];
+        map.addLayer({
+          id: 'day-building-outline',
+          type: 'line',
+          source: building.source,
+          'source-layer': 'building',
+          layout: { visibility: 'none', 'line-join': 'round' },
+          paint: {
+            'line-color': '#858c96',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 15, 1.2, 17, 2.1, 19, 2.8],
+            'line-opacity': 1
           }
-          if (ring.length > 3 && same(ring[0], ring[ring.length - 1])) rings.push(ring);
-        }
-        return rings;
+        }, before && before.id);
       }
-      function drawGreen() {
-        const src = map.getSource('osm-green');
-        if (src) src.setData({ type: 'FeatureCollection', features: Array.from(greenShapes.values()) });
-      }
-      let greenBusy = false;
-      async function loadGreen() {
-        if (greenBusy || magicVisible) return;
-        const next = Array.from(roadTiles.keys()).find((k) => !greenAsked.has(k));
-        if (!next) return;
-        greenBusy = true; greenAsked.add(next);
-        const [tx, ty] = next.split('_').map(Number);
-        const box = `(${ty * ROAD_TILE},${tx * ROAD_TILE},${(ty + 1) * ROAD_TILE},${(tx + 1) * ROAD_TILE})`;
-        const tags = ['["leisure"~"^(park|garden|pitch|golf_course|nature_reserve)$"]', '["landuse"~"^(grass|forest|meadow|recreation_ground|village_green|cemetery)$"]', '["natural"~"^(wood|grassland|scrub)$"]'];
-        const query = '[out:json][timeout:25];(' + tags.map((t) => 'way' + t + box + ';relation' + t + box + ';').join('') + ');out geom;';
-        try {
-          const res = await fetch(OVERPASS[0], { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query) })
-            .then((r) => (r.ok ? r : fetch(OVERPASS[1] + '?data=' + encodeURIComponent(query))));
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          const json = await res.json();
-          (json.elements || []).forEach((el) => {
-            const line = (g) => g.filter(Boolean).map((q) => [q.lon, q.lat]);
-            const parts = el.type === 'way' ? [line(el.geometry || [])] : (el.members || []).filter((m) => m.role === 'outer' && m.geometry).map((m) => line(m.geometry));
-            const rings = joinRings(parts.filter((q) => q.length > 1));
-            if (rings.length) greenShapes.set(el.type + el.id, { type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: rings.map((r) => [r]) } });
-          });
-          drawGreen();
-        } catch (e) {
-          console.warn('Зелень не загрузилась', e);
-          window.setTimeout(() => greenAsked.delete(next), 30000);   // попробуем ещё раз позже
-        } finally {
-          greenBusy = false;
-        }
-      }
-      window.setInterval(loadGreen, 1500);
       // ---------- Время суток (влияет только на цвета обычной карты) ----------
       let clockBase = Date.now(), clockStarted = Date.now(), clockSpeed = 1;
       function gameNow() { return clockBase + (Date.now() - clockStarted) * clockSpeed; }
@@ -688,25 +671,29 @@
           } else {
             lightLevel = daylight();
             if (!map.getLayer('day-green-park')) addGreenLayers();
+            addBuildingOutlineLayer();
             map.getStyle().layers.forEach((l) => {
               const src = l['source-layer'] || '';
               if (l.id.startsWith('day-')) return;
               if (l.type === 'background') paintDay(l.id, 'background-color', shade('#c2e2bd', '#1f332f'));
               else if (l.type === 'fill') {
-                const color = /water/.test(src) ? shade('#9ccff2', '#152e4c') : src === 'building' ? shade('#ffffff', '#4b5469') : src === 'transportation' ? shade('#ffffff', '#666b78') : shade('#c2e2bd', '#1f332f');
+                const color = /water/.test(src) ? shade('#9ccff2', '#152e4c') : src === 'building' ? '#ffffff' : src === 'transportation' ? shade('#ffffff', '#666b78') : shade('#c2e2bd', '#1f332f');
                 paintDay(l.id, 'fill-color', color);
-                if (src === 'building') paintDay(l.id, 'fill-outline-color', shade('#b9bcc2', '#2c3344'));
+                if (src === 'building') paintDay(l.id, 'fill-outline-color', '#858c96');
               } else if (l.type === 'line') {
                 // красим все линии карты, как бы они ни назывались; свои круги вокруг игрока не трогаем
                 if (/^(accuracy|reach)/.test(l.id)) return;
                 const name = l.id + ' ' + src;
-                if (/water/.test(name)) paintDay(l.id, 'line-color', shade('#9ccff2', '#152e4c'));
+                if (src === 'building') {
+                  paintDay(l.id, 'line-color', '#858c96');
+                  paintDay(l.id, 'line-width', 2.1);
+                } else if (/water/.test(name)) paintDay(l.id, 'line-color', shade('#9ccff2', '#152e4c'));
                 else if (/boundary|admin/.test(name)) return;
                 else paintDay(l.id, 'line-color', /rail/.test(name) ? shade('#a8a8ad', '#4a4d57') : /case/.test(name) ? shade('#b7b3a6', '#2b3038') : shade('#f4f0e4', '#666b78'));
               }
             });
           }
-          if (!magicVisible) map.getStyle().layers.filter((l) => l.id.startsWith('day-')).forEach((l) => map.setPaintProperty(l.id, 'fill-color', shade('#9fd09a', '#1c3a2b')));
+          if (!magicVisible) map.getStyle().layers.filter((l) => l.id.startsWith('day-green-')).forEach((l) => map.setPaintProperty(l.id, 'fill-color', '#9fdc83'));
           map.getStyle().layers.filter((l) => l.id.startsWith('day-')).forEach((l) => map.setLayoutProperty(l.id, 'visibility', magicVisible ? 'none' : 'visible'));
         } catch (e) { console.warn('Не удалось сменить цвета карты', e); }
       }
