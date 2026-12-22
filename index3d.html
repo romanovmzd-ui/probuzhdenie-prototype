@@ -710,7 +710,7 @@
         });
       }
 
-      // Белая заливка зданий и отдельный более толстый серый контур.
+      // Единственный видимый контур зданий: отдельный более толстый серый слой.
       // Поддерживаем и старое имя source-layer "building", и актуальное "buildings".
       function isBuildingSourceLayer(sourceLayer) {
         return sourceLayer === 'building' || sourceLayer === 'buildings';
@@ -832,13 +832,17 @@
                 else if (/^(roads|transportation)$/.test(src)) color = paletteColor(roadPaletteKey(l));
                 paintDay(l.id, 'fill-color', color);
                 if (isBuildingSourceLayer(src)) {
-                  paintDay(l.id, 'fill-outline-color', paletteColor('buildingOutline'));
+                  // У исходного CARTO fill-слоя отключаем собственный контур:
+                  // единственную видимую обводку рисует day-building-outline.
+                  // Цвет заливки вместо прозрачности исключает тонкую кайму на стыках.
+                  paintDay(l.id, 'fill-outline-color', paletteColor('buildingFill'));
                 }
               } else if (l.type === 'line') {
                 const name = `${l.id} ${src}`.toLowerCase();
                 if (isBuildingSourceLayer(src)) {
-                  paintDay(l.id, 'line-color', paletteColor('buildingOutline'));
-                  paintDay(l.id, 'line-width', 2.8);
+                  // Штатные line-обводки зданий CARTO скрываем, чтобы не было двойного контура.
+                  // paintDay запоминает исходное значение и возвращает его в магическом режиме.
+                  paintDay(l.id, 'line-opacity', 0);
                 } else if (/water/.test(name)) {
                   paintDay(l.id, 'line-color', paletteColor('water'));
                 } else if (/rail/.test(name)) {
