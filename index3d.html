@@ -201,8 +201,6 @@
       <button type="button" data-speed="100">×100</button>
       <button type="button" id="timeNow">Сейчас</button>
     </div>
-    <div class="time-note">Осветление ночи: <b id="liftValue">10%</b></div>
-    <input id="liftSlider" type="range" min="0" max="60" step="5" value="10" aria-label="Осветление ночи">
     <div class="time-note" id="timeNote"></div>
   </section>
 
@@ -602,7 +600,6 @@
       // ---------- Обычная карта: CARTO Voyager без подписей, усиленный контраст ----------
       const VOYAGER_URL = `https://basemaps.cartocdn.com/gl/voyager-nolabels-gl-style/style.json?key=${CARTO_KEY}`;
       let saturation = 1.9;
-      let nightLift = 0.1;     // насколько ночь высветлена в сторону дня (0 = самая тёмная)
       let baseLayers = [];      // слои тёмной темы и их исходная видимость
       let dayLayers = null;     // слои Voyager: [{ id, paint, night }]
       let dayLoading = false;
@@ -625,10 +622,10 @@
         if (layer.type === 'line') {            // все остальные линии на карте — это дороги и пути
           if (/case|casing/.test(name)) return rgb('#4a3a1f');
           if (/rail/.test(name)) return rgb('#7d8292');
-          if (/mot|trunk|pri|major|highway/.test(name)) return rgb('#ffd873');
-          if (/sec|ter/.test(name)) return rgb('#f4bd58');
-          if (/path|foot|pedestrian|track/.test(name)) return rgb('#a87c45');
-          return rgb('#e0a64e');
+          if (/mot|trunk|pri|major|highway/.test(name)) return rgb('#c9b078');
+          if (/sec|ter/.test(name)) return rgb('#b29667');
+          if (/path|foot|pedestrian|track/.test(name)) return rgb('#776348');
+          return rgb('#9c825b');
         }
         return rgb(day[1] > day[0] + 4 && day[1] > day[2] ? '#17462f' : '#172136');
       }
@@ -637,7 +634,7 @@
         const gray = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];   // такой же по яркости серый
         const day = [0, 1, 2].map((i) => Math.max(0, Math.min(255, gray + (c[i] - gray) * saturation)));
         const night = nightColor(layer, c);
-        const out = [0, 1, 2].map((i) => Math.round(night[i] + (day[i] - night[i]) * (nightLift + (1 - nightLift) * lightLevel)));
+        const out = [0, 1, 2].map((i) => Math.round(night[i] + (day[i] - night[i]) * lightLevel));
         return `rgba(${out[0]},${out[1]},${out[2]},${c[3] === undefined ? 1 : c[3]})`;
       }
       // цвет может быть одной строкой или правилом, зависящим от масштаба: обходим всё
@@ -954,7 +951,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 40';
+      const BUILD = 'сборка 41';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1232,8 +1229,7 @@
         $('timePhase').textContent = level > 0.95 ? 'день' : (level < 0.05 ? 'ночь' : 'сумерки');
         if (!sliderHeld) $('timeSlider').value = d.getHours() * 60 + d.getMinutes();
         document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === clockSpeed));
-        $('timeNote').textContent = magicVisible ? 'Цвета меняются на обычной карте. Выключите магическое зрение, чтобы увидеть.'
-          : 'Слои: ' + [...new Set((dayLayers || []).map((l) => l.source['source-layer']).filter(Boolean))].join(', ');
+        $('timeNote').textContent = magicVisible ? 'Цвета меняются на обычной карте. Выключите магическое зрение, чтобы увидеть.' : '';
       }
       function tickClock() {
         renderClock();
@@ -1252,11 +1248,6 @@
       document.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => { setClock(gameNow(), Number(b.dataset.speed)); tickClock(); }));
       $('timeNow').addEventListener('click', () => { setClock(Date.now(), 1); tickClock(); });
       window.setInterval(tickClock, 500);
-      $('liftSlider').addEventListener('input', () => {
-        nightLift = Number($('liftSlider').value) / 100;
-        $('liftValue').textContent = $('liftSlider').value + '%';
-        if (!magicVisible) applyTheme();
-      });
 
       $('welcomeBuild').textContent = 'Версия 0.3 · ' + BUILD;
       showWelcome('');
