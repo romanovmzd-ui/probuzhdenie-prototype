@@ -177,7 +177,6 @@
     </div>
     <div class="hint" id="mainHint">Нажмите на сгусток эмоций ближе 50 м, чтобы обратить его и получить ману.</div>
     <div class="footer-note" id="guardNote"></div>
-    <div class="footer-note" id="themeNote"></div>
     <div class="footer-note">Высоты: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles (Mapzen, AWS)</a></div>
     <div class="footer-note" id="syncNote">Не выполнен вход</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
@@ -577,14 +576,6 @@
         map.addSource('osm-green', { type: 'geojson', data: EMPTY_FC });
         map.addLayer({ id: 'day-green-osm', type: 'fill', source: 'osm-green', layout: { visibility: 'none' }, paint: { 'fill-color': '#9fd09a' } }, before && before.id);
         drawGreen();
-        const byClass = (major, minor, small) => ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary'], major, 'minor', minor, small];
-        const top = map.getLayer('buildings-3d') ? 'buildings-3d' : (map.getLayer('accuracy-fill') ? 'accuracy-fill' : undefined);
-        [['day-road-case', '#b7b3a6', byClass(18, 12, 6)], ['day-road-fill', '#f4f0e4', byClass(15, 9, 4)]].forEach(([id, color, width]) => {
-          map.addLayer({ id, type: 'line', source: water.source, 'source-layer': 'transportation',
-            filter: ['all', ['in', ['get', 'class'], ['literal', ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'path', 'track']]], ['!=', ['get', 'brunnel'], 'tunnel']],
-            layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': color, 'line-width': width } }, top);
-        });
       }
       // Зелёные зоны берём напрямую из OpenStreetMap: те же участки, где загружены дороги
       const greenShapes = new Map(), greenAsked = new Set();
@@ -668,9 +659,7 @@
             });
           }
           map.getStyle().layers.filter((l) => l.id.startsWith('day-')).forEach((l) => map.setLayoutProperty(l.id, 'visibility', magicVisible ? 'none' : 'visible'));
-          const lines = map.getStyle().layers.filter((l) => l.type === 'line' && !l.id.startsWith('day-'));
-          $('themeNote').textContent = magicVisible ? '' : 'Линии карты: ' + lines.length + ' · ' + Array.from(new Set(lines.map((l) => l['source-layer'] || l.id))).join(', ');
-        } catch (e) { console.warn('Не удалось сменить цвета карты', e); $('themeNote').textContent = 'Ошибка цветов: ' + e.message; }
+        } catch (e) { console.warn('Не удалось сменить цвета карты', e); }
       }
       function add3DBuildings() {
         try {
@@ -940,7 +929,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 33';
+      const BUILD = 'сборка 34';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
