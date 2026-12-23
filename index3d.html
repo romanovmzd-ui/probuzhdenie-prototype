@@ -466,17 +466,7 @@
           vertexShader: 'uniform vec3 right; uniform vec3 center; uniform float radius; varying float g; void main() { g = dot((modelMatrix * vec4(position, 1.0)).xyz - center, right) / radius; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
           fragmentShader: 'varying float g; void main() { gl_FragColor = vec4(mix(vec3(0.92, 0.16, 0.18), vec3(0.12, 0.62, 1.0), smoothstep(-0.8, 0.8, g)), 1.0); }'
         });
-        // ореол позади: светлая середина даёт контраст линиям и на светлой, и на тёмной карте
-        const halo = (core, edge) => {
-          const c = document.createElement('canvas');
-          c.width = c.height = 128;
-          const g = c.getContext('2d'), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-          grad.addColorStop(0, `rgba(${core},0.85)`); grad.addColorStop(0.45, `rgba(${core},0.6)`);
-          grad.addColorStop(0.7, `rgba(${edge},0.55)`); grad.addColorStop(1, `rgba(${edge},0)`);
-          g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-          return flat(0xffffff, { map: new T.CanvasTexture(c), transparent: true, depthWrite: false });
-        };
-        const make = (state, material, glow) => {
+        const make = (state, material) => {
           const scene = new T.Scene(), group = new T.Group(), spin = new T.Group(), extra = [];
           group.add(spin);
           line(spin, material, arc(0, 0, 4.5, 4.5, 0, 352.5, 47), true);
@@ -492,19 +482,19 @@
               line(spin, material, [[2.6, 2.6], [0.8, 1.9]], false, 0.4);
             }
           }
-          if (glow) {
-            const back = new T.Mesh(new T.PlaneGeometry(17, 17).rotateX(Math.PI / 2), halo(...glow));
-            back.position.y = 6;
-            group.add(back);
-          }
           if (state === 'light') {
             const star = [[0, 1.5], [0.4, 0.4], [1.5, 0], [0.4, -0.4], [0, -1.5], [-0.4, -0.4], [-1.5, 0], [-0.4, 0.4]];
             for (let i = 0; i < 4; i++) { const g = new T.Group(); line(g, material, star, true, 0.22); group.add(g); extra.push(g); }
           }
+          if (state === 'dark') {
+            const bolt = [[0.3, 1.9], [-0.9, -0.2], [-0.1, -0.2], [-0.5, -1.9], [0.9, 0.4], [0.1, 0.4], [0.9, 1.9]];
+            const boltColor = flat(0xc81414);
+            for (let i = 0; i < 4; i++) { const g = new T.Group(); line(g, boltColor, bolt, true, 0.22); g.userData.material = boltColor; group.add(g); extra.push(g); }
+          }
           scene.add(group);
           return { scene, group, spin, extra };
         };
-        return { gradient, neutral: make('neutral', gradient), light: make('light', flat(0x1583e8), ['225,244,255', '40,150,255']), dark: make('dark', flat(0xc81414), ['255,214,208', '255,40,25']) };
+        return { gradient, neutral: make('neutral', gradient), light: make('light', flat(0x1583e8)), dark: make('dark', flat(0xc81414)) };
       }
       function drawEmotions(T, renderer, camera, matrix) {
         emoScreen.clear();
@@ -518,8 +508,7 @@
           const size = 1.25 + 0.35 * (e.w - 10) / 90, z = 9 + Math.sin(t * 2 + n) * 0.8;
           f.group.position.z = z;
           f.group.scale.setScalar(size);
-          f.group.rotation.set(-(90 - map.getPitch()) * rad, 0, -map.getBearing() * rad, 'ZYX');   // к камере
-          f.spin.rotation.z = t * 1.2 + n;   // лицо вращается вокруг вертикальной оси
+          f.spin.rotation.z = t * 0.6 + n;   // смайлик стоит вертикально и медленно крутится параллельно земле, за камерой не следит
           if (e.state === 'neutral') {
             const u = faces.gradient.uniforms, b = map.getBearing() * rad;
             u.right.value.set(Math.cos(b), -Math.sin(b), 0);
@@ -530,6 +519,14 @@
             const a = t * 0.9 + i * Math.PI / 2;
             star.position.set(Math.cos(a) * 7.2, Math.sin(a) * 7.2, (i % 2 ? -3.4 : 3.6) + Math.sin(t * 2 + i));
             star.scale.setScalar(0.75 + 0.3 * Math.abs(Math.sin(t * 3 + i)));
+            star.rotation.z = -map.getBearing() * rad;
+          });
+          if (e.state === 'dark') f.extra.forEach((bolt, i) => {
+            const a = t * 0.9 + i * Math.PI / 2, flash = Math.pow(Math.abs(Math.sin(t * 4 + i * 1.9)), 6);
+            bolt.position.set(Math.cos(a) * 7.2, Math.sin(a) * 7.2, (i % 2 ? -3.4 : 3.6) + Math.sin(t * 2 + i));
+            bolt.rotation.z = -map.getBearing() * rad;
+            bolt.scale.setScalar(0.8 + 0.45 * flash);   // вспышка
+            bolt.userData.material.color.setRGB(0.8 + 0.2 * Math.abs(Math.sin(t * 6)), 0.08 + 0.3 * Math.abs(Math.sin(t * 6)), 0.06);
           });
           renderer.render(f.scene, camera);
           const v = new T.Vector4(0, 0, z, 1).applyMatrix4(camera.projectionMatrix);
@@ -1021,7 +1018,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 48';
+      const BUILD = 'сборка 49';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
