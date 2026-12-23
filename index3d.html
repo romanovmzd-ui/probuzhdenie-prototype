@@ -104,6 +104,10 @@
     .player-dot.shift { width: 56px; height: 56px; border: 0; display: grid; place-items: center; background: conic-gradient(#8cc4ff calc(var(--p, 0) * 1turn), rgba(255,255,255,.22) 0); box-shadow: 0 0 22px #4b9fffaa; }
     .player-dot.shift::before { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: #0b1530; }
     .player-dot.shift::after { content: attr(data-icon); position: relative; font-size: 24px; line-height: 1; color: #fff; }
+    .player-dot.absorb { animation: absorb .9s ease-out .15s; }
+    @keyframes absorb { 0% { box-shadow: 0 0 0 0 var(--c), 0 0 22px var(--c); } 30% { box-shadow: 0 0 0 12px var(--c), 0 0 44px var(--c); } 100% { box-shadow: 0 0 0 34px transparent, 0 0 22px #4b9fff; } }
+    .mana-gain { position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 16px; font-weight: 800; color: #fff; text-shadow: 0 0 6px var(--c), 0 0 12px var(--c), 0 1px 3px #000; pointer-events: none; animation: gain 2s ease-out .15s both; }
+    @keyframes gain { 0% { opacity: 0; margin-bottom: 0; } 15% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; margin-bottom: 34px; } }
     .legend { display: none; position: absolute; z-index: 450; right: 12px; bottom: 268px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px; background: rgba(10,16,30,.82); color: #d7e3f5; font-size: 10px; line-height: 1.7; pointer-events: none; }
     .legend span { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
     .toast { position: absolute; z-index: 900; top: 50%; left: 50%; transform: translate(-50%,-50%); display: none; max-width: 84vw; padding: 12px 15px; border: 1px solid var(--line); border-radius: 13px; background: #101b31f2; color: white; text-align: center; font-size: 12px; box-shadow: 0 12px 35px #0009; }
@@ -150,6 +154,7 @@
     <div id="orbNote" style="color:var(--muted);font-size:12px;margin:6px 0 10px"></div>
     <button id="orbLight" style="padding:10px 12px;margin:3px">Обратить к Свету</button>
     <button id="orbDark" style="padding:10px 12px;margin:3px">Обратить к Тьме</button>
+    <button id="orbCollect" style="padding:10px 12px;margin:3px">🌀 Собрать эмоцию</button>
   </div>
   <div id="map" aria-label="Игровая карта"></div>
 
@@ -189,7 +194,7 @@
       <button class="primary" id="magicBtn">◉ В СУМРАК</button>
       <button id="resetBtn">Сбросить тест</button>
     </div>
-    <div class="hint" id="mainHint">Считайте эмоции рядом, затем нажмите на эмоцию, чтобы обратить её.</div>
+    <div class="hint" id="mainHint">Считайте эмоции рядом, затем нажмите на эмоцию, чтобы обратить её или собрать.</div>
     <div class="footer-note" id="guardNote"></div>
     <div class="footer-note" id="syncNote">Не выполнен вход</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
@@ -415,6 +420,34 @@
         });
       }
       const emoDistance = (e) => playerPosition ? distanceM(playerPosition.lat, playerPosition.lon, e.lat, e.lon) : Infinity;
+      function collectOrb() {
+        const target = save.emotions.find((e) => e.id === openOrb);
+        if (busy() || !target || target.state === 'neutral' || save.mana >= MANA_MAX || emoDistance(target) > COLLECT_RADIUS) return;
+        collecting = { id: target.id, start: Date.now() };
+        runAction('🌀', () => {
+          const e = save.emotions.find((x) => x.id === target.id);
+          if (!e) { collecting = null; toast('Эмоция успела рассеяться.'); return; }
+          if (emoDistance(e) > COLLECT_RADIUS) { collecting.failed = Date.now(); toast('Вы отошли слишком далеко: сбор сорвался.'); return; }
+          collecting = null;
+          const gain = Math.min(e.w, MANA_MAX - save.mana), color = e.state === 'light' ? 0x168cff : 0xe81c0c;
+          save.mana += gain;
+          save.emotions = save.emotions.filter((x) => x.id !== e.id);
+          effects.push({ lat: e.lat, lon: e.lon, color, start: Date.now() }, { lat: e.lat, lon: e.lon, color, start: Date.now(), flash: true });
+          persist();
+          showGain(gain, e.state);
+          map.triggerRepaint();
+        });
+      }
+      // отклик на маркере игрока: кольцо цвета эмоции и всплывающая прибавка маны
+      function showGain(gain, state) {
+        const el = playerMarker.getElement(), label = document.createElement('span');
+        el.style.setProperty('--c', state === 'light' ? '#22b8ff' : '#ff4a1c');
+        label.className = 'mana-gain';
+        label.textContent = `+${gain} маны`;
+        el.appendChild(label);
+        el.classList.add('absorb');
+        window.setTimeout(() => { label.remove(); el.classList.remove('absorb'); }, 2200);
+      }
       function turnOrb(side) {
         const target = save.emotions.find((e) => e.id === openOrb);
         if (busy() || !target || target.state !== 'neutral' || emoDistance(target) > COLLECT_RADIUS) return;
@@ -434,6 +467,7 @@
       }
       let openOrb = null;
       let turning = null;   // эмоция, которая сейчас перекрашивается
+      let collecting = null;   // эмоция, которую сейчас втягивает игрок
       function closeOrb() { openOrb = null; $('orbCard').style.display = 'none'; }
       function showOrb(id) { openOrb = id; $('orbCard').style.display = 'block'; updateOrbCard(); }
       function updateOrbCard() {
@@ -444,9 +478,16 @@
         $('orbTitle').textContent = `${EMO_NAMES[e.state]} · ${e.w}`;
         $('orbNote').textContent = `Рассеется через ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` + (e.state === 'neutral' && !near ? ' · вне досягаемости' : '');
         ['orbLight', 'orbDark'].forEach((id) => { $(id).style.display = e.state === 'neutral' ? '' : 'none'; $(id).disabled = !near || busy(); });
+        const turned = e.state !== 'neutral', full = save.mana >= MANA_MAX, lost = e.w - (MANA_MAX - save.mana);
+        $('orbCollect').style.display = turned ? '' : 'none';
+        $('orbCollect').disabled = !near || busy() || full;
+        $('orbCollect').textContent = full ? 'Мана полна' : '🌀 Собрать эмоцию';
+        if (turned && !near) $('orbNote').textContent += ' · вне досягаемости';
+        else if (turned && !full && lost > 0) $('orbNote').textContent += ` · пропадёт ${lost} маны`;
       }
       window.setInterval(() => {
-        const alive = save.emotions.filter((e) => e.until > Date.now());
+        const cast = action && [turning, collecting].find((c) => c && !c.failed);   // во время каста эмоция не рассеивается
+        const alive = save.emotions.filter((e) => e.until > Date.now() || (cast && e.id === cast.id));
         if (alive.length !== save.emotions.length) { save.emotions = alive; persist(); map.triggerRepaint(); }
         updateOrbCard();
       }, 1000);
@@ -471,9 +512,9 @@
         const COLORS = { neutral: [0xb87a00, 0xffc400, 0xfff0a0], light: [0x0a6cff, 0x22d3ff, 0xd9faff], dark: [0xb50d00, 0xff5c00, 0xffb052] };
         const shimmer = () => new T.ShaderMaterial({
           side: T.DoubleSide, transparent: true, depthWrite: false,
-          uniforms: { time, fade: { value: 1 }, turn: { value: 0 }, ...Object.fromEntries(['low', 'high', 'shine', 'low2', 'high2', 'shine2'].map((n) => [n, { value: new T.Color() }])) },
+          uniforms: { time, fade: { value: 1 }, turn: { value: 0 }, melt: { value: 0 }, ...Object.fromEntries(['low', 'high', 'shine', 'low2', 'high2', 'shine2'].map((n) => [n, { value: new T.Color() }])) },
           vertexShader: 'varying vec3 p; varying float face; void main() { p = position; face = abs(normal.y); vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; }',
-          fragmentShader: `uniform float time; uniform float fade; uniform float turn; uniform vec3 low; uniform vec3 high; uniform vec3 shine; uniform vec3 low2; uniform vec3 high2; uniform vec3 shine2; varying vec3 p; varying float face;
+          fragmentShader: `uniform float time; uniform float fade; uniform float turn; uniform float melt; uniform vec3 low; uniform vec3 high; uniform vec3 shine; uniform vec3 low2; uniform vec3 high2; uniform vec3 shine2; varying vec3 p; varying float face;
             void main() {
               float edge = mix(-0.8, 6.2, turn);                                    // граница нового цвета идёт от центра к кончикам
               float r = length(p.xz) + 0.25 * sin(atan(p.z, p.x) * 6.0 + time * 4.0) * step(0.001, turn);
@@ -484,12 +525,21 @@
               c = mix(c, mix(shine, shine2, m), band * 0.75);
               float front = (1.0 - smoothstep(0.0, 0.9, abs(r - edge))) * step(0.001, turn) * (1.0 - smoothstep(0.85, 1.0, turn));
               c = mix(c, vec3(1.0), front * 0.7);                                   // светлая кромка на границе
+              float limit = mix(6.2, 0.6, melt), dist = length(p.xz) + 0.3 * sin(atan(p.z, p.x) * 9.0 - time * 7.0) * melt;
+              if (dist > limit) discard;                                            // тает от кончиков к центру
+              float hotEdge = smoothstep(limit - 0.9, limit, dist) * step(0.001, melt);
+              c = mix(c, vec3(1.0), hotEdge * 0.75);
               gl_FragColor = vec4(c * (0.82 + 0.18 * face), 0.72 * fade);
             }`
         });
-        const depthOnly = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
         const make = () => {
           const scene = new T.Scene(), group = new T.Group(), spin = new T.Group(), material = shimmer();
+          const depthOnly = new T.ShaderMaterial({
+            colorWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2,
+            uniforms: { time, melt: material.uniforms.melt },
+            vertexShader: material.vertexShader,
+            fragmentShader: 'uniform float time; uniform float melt; varying vec3 p; void main() { if (length(p.xz) + 0.3 * sin(atan(p.z, p.x) * 9.0 - time * 7.0) * melt > mix(6.2, 0.6, melt)) discard; gl_FragColor = vec4(1.0); }'
+          });
           // сначала только глубина, потом цвет: прозрачность ровная, дальние грани не просвечивают
           const parts = blades.map((geometry) => {
             const part = new T.Group();
@@ -601,7 +651,67 @@
               gl_FragColor = vec4(mix(vec3(1.0), color, smoothstep(0.2, 0.8, star)), (1.0 - age * age) * twinkle);
             }`
         });
-        return { waves: sceneOf(disc), waveMaterial, stream: sceneOf(new T.Points(streamGeometry, streamMaterial)), streamMaterial, sparks: sceneOf(new T.Points(sparkGeometry, sparkMaterial)), sparkMaterial, texture: null, checked: false };
+        // лучи сбора: короткие штрихи-вспышки от эмоции к игроку, к концу всё чаще
+        const RAYS = 90, SEG = 20, points = [], index = [];
+        for (let r = 0; r < RAYS; r++) {
+          for (let i = 0; i <= SEG; i++) points.push(i / SEG, -1, r, i / SEG, 1, r);
+          for (let i = 0; i < SEG; i++) { const a = r * (SEG + 1) * 2 + i * 2; index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+        }
+        const rayGeometry = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(points, 3));
+        rayGeometry.setIndex(index);
+        const rayMaterial = new T.ShaderMaterial({
+          transparent: true, depthWrite: false, depthTest: false, side: T.DoubleSide,
+          uniforms: { color: { value: new T.Color() }, age: { value: 0 }, duration: { value: ACTION_MS / 1000 }, ratio: { value: 1 }, size: { value: new T.Vector2(1, 1) }, from: { value: new T.Vector3() }, to: { value: new T.Vector3() } },
+          vertexShader: `uniform float age; uniform float duration; uniform float ratio; uniform vec2 size; uniform vec3 from; uniform vec3 to; varying float alpha; varying float across;
+            float rnd(float n) { return fract(sin(n * 91.7 + 3.1) * 43758.5453); }
+            vec3 path(float t, float n) {
+              vec3 way = to - from, side = normalize(cross(way, vec3(0.0, 0.0, 1.0)) + vec3(0.001, 0.0, 0.0));
+              vec3 start = from + vec3(rnd(n) - 0.5, rnd(n + 1.0) - 0.5, rnd(n + 2.0) - 0.5) * 6.0;
+              float bend = sin(3.14159 * t);
+              return mix(start, to, t) + side * bend * (rnd(n + 3.0) - 0.5) * 11.0 + vec3(0.0, 0.0, bend * rnd(n + 4.0) * 5.0);
+            }
+            void main() {
+              float n = position.z;
+              float born = 0.3 + (duration - 0.8) * pow((n + 0.5) / 90.0, 0.6);    // плотность нарастает
+              float life = (age - born) / 0.5;
+              float head = life * 1.45, t = clamp(head - 0.45 * (1.0 - position.x), 0.0, 1.0);
+              vec4 a = projectionMatrix * modelViewMatrix * vec4(path(t, n), 1.0);
+              vec4 b = projectionMatrix * modelViewMatrix * vec4(path(t + 0.02, n), 1.0);
+              vec2 along = (b.xy / b.w - a.xy / a.w) * size;
+              vec2 normal_ = normalize(vec2(-along.y, along.x) + 0.0001);
+              float width = (1.2 + 5.0 * position.x) * ratio;                        // тонкий хвост, яркая голова
+              a.xy += normal_ * position.y * width / size * a.w;
+              gl_Position = a;
+              alpha = step(0.0, life) * step(life, 1.0) * (0.35 + 0.65 * position.x);
+              across = position.y;
+            }`,
+          fragmentShader: `uniform vec3 color; varying float alpha; varying float across;
+            void main() {
+              if (alpha <= 0.0) discard;
+              float d = abs(across);
+              gl_FragColor = vec4(mix(vec3(1.0), color, smoothstep(0.1, 0.55, d)), alpha * (1.0 - smoothstep(0.5, 1.0, d)));
+            }`
+        });
+        // финальная вспышка в точке эмоции
+        const flashMaterial = new T.ShaderMaterial({
+          transparent: true, depthWrite: false, depthTest: false,
+          uniforms: { color: { value: new T.Color() }, age: { value: 0 }, ratio: { value: 1 } },
+          vertexShader: `uniform float age; uniform float ratio;
+            void main() {
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(0.0, 0.0, 9.0, 1.0);
+              gl_PointSize = (60.0 + 200.0 * sqrt(age)) * ratio;
+            }`,
+          fragmentShader: `uniform vec3 color; uniform float age;
+            void main() {
+              float d = length(gl_PointCoord - 0.5) * 2.0;
+              if (d > 1.0) discard;
+              float core = 1.0 - smoothstep(0.0, 0.55, d), glow = pow(1.0 - d, 1.5);
+              float ring = 1.0 - smoothstep(0.0, 0.1, abs(d - 0.85));
+              gl_FragColor = vec4(mix(color, vec3(1.0), core * (1.0 - age)), clamp(core + glow + ring * 0.6, 0.0, 1.0) * (1.0 - age) * (1.0 - age));
+            }`
+        });
+        const flashGeometry = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([0, 0, 0], 3));
+        return { rays: sceneOf(new T.Mesh(rayGeometry, rayMaterial)), rayMaterial, flash: sceneOf(new T.Points(flashGeometry, flashMaterial)), flashMaterial, waves: sceneOf(disc), waveMaterial, stream: sceneOf(new T.Points(streamGeometry, streamMaterial)), streamMaterial, sparks: sceneOf(new T.Points(sparkGeometry, sparkMaterial)), sparkMaterial, texture: null, checked: false };
       }
       function drawWaves(T, renderer, camera, matrix) {
         if (!reading || !playerPosition) return;
@@ -631,15 +741,26 @@
         u.ratio.value = window.devicePixelRatio || 1;
         renderer.render(fx.stream, camera);
       }
+      function drawRays(T, renderer, camera, e, z) {   // camera уже стоит в точке эмоции
+        if (!collecting || collecting.id !== e.id || collecting.failed || !playerPosition) return;
+        const u = fx.rayMaterial.uniforms, canvas = map.getCanvas();
+        u.from.value.set(0, 0, z);
+        u.to.value.set((playerPosition.lon - e.lon) * 111320 * Math.cos(e.lat * Math.PI / 180), (playerPosition.lat - e.lat) * 111320, 1);
+        u.color.value.set(e.state === 'light' ? 0x168cff : 0xf02410);
+        u.age.value = (Date.now() - collecting.start) / 1000;
+        u.ratio.value = window.devicePixelRatio || 1;
+        u.size.value.set(canvas.width, canvas.height);
+        renderer.render(fx.rays, camera);
+      }
       function drawSparks(T, renderer, camera, matrix) {
         effects = effects.filter((f) => Date.now() - f.start < SPARK_MS);
         effects.forEach((f) => {
-          const u = fx.sparkMaterial.uniforms;
+          const material = f.flash ? fx.flashMaterial : fx.sparkMaterial, u = material.uniforms;
           u.color.value.set(f.color);
-          u.age.value = Math.max(0, (Date.now() - f.start) / SPARK_MS);
+          u.age.value = Math.max(0, Math.min(1, (Date.now() - f.start) / (f.flash ? 700 : SPARK_MS)));
           u.ratio.value = window.devicePixelRatio || 1;
           camera.projectionMatrix = metersMatrix(T, matrix, f.lat, f.lon);
-          renderer.render(fx.sparks, camera);
+          renderer.render(f.flash ? fx.flash : fx.sparks, camera);
         });
       }
       function drawEmotions(T, renderer, camera, matrix) {
@@ -663,7 +784,17 @@
             side = turning.side;
             if (failed >= 1) turning = null;
           }
+          // сбор: доля таяния 0..1; при срыве вихрь плавно восстанавливается
+          let melt = 0, pull = 0;
+          if (collecting && collecting.id === e.id) {
+            const failed = collecting.failed ? (Date.now() - collecting.failed) / 1000 : 0;
+            const done = Math.min(1, ((collecting.failed || Date.now()) - collecting.start) / ACTION_MS);
+            pull = done * Math.max(0, 1 - failed);
+            melt = Math.pow(pull, 1.4);
+            if (failed >= 1) collecting = null;
+          }
           const u = f.material.uniforms;
+          u.melt.value = melt;
           ['low', 'high', 'shine'].forEach((name, i) => { u[name].value.set(faces.COLORS[e.state][i]); u[name + '2'].value.set(faces.COLORS[side][i]); });
           u.turn.value = turn;
           u.fade.value = Math.min(1, born * 2.5);
@@ -674,13 +805,18 @@
           });
           const size = (1.25 + 0.35 * (e.w - 10) / 90) * (0.35 + 0.65 * ease) * (1 + 0.15 * Math.sin(Math.PI * turn));
           const z = 1.5 + (7.5 + Math.sin(t * 2 + n) * 0.8) * ease;
-          f.group.position.z = z;
-          f.group.scale.setScalar(size);
+          // вытягивается и чуть смещается в сторону игрока
+          const east = playerPosition ? (playerPosition.lon - e.lon) * Math.cos(e.lat * rad) : 0, north = playerPosition ? playerPosition.lat - e.lat : 0;
+          const heading = melt ? Math.atan2(north, east) : 0, shiftM = 3 * pull * pull, shrink = 1 - 0.2 * pull;
+          f.group.position.set(Math.cos(heading) * shiftM, Math.sin(heading) * shiftM, z);
+          f.group.rotation.z = heading;
+          f.group.scale.set(size * shrink * (1 + 0.5 * pull * pull), size * shrink, size * shrink);
           faces.time.value = t;
           // фигура стоит вертикально и крутится параллельно земле; при обращении делает полный дополнительный оборот
-          f.spin.rotation.z = t * 0.5 + n + (1 - ease) * 6 + turn * turn * (3 - 2 * turn) * Math.PI * 2;
+          f.spin.rotation.z = t * 0.5 + n + (1 - ease) * 6 + turn * turn * (3 - 2 * turn) * Math.PI * 2 + pull * pull * pull * 30 - heading;
           renderer.render(f.scene, camera);
           drawStream(T, renderer, camera, e, z);
+          drawRays(T, renderer, camera, e, z);
           const v = new T.Vector4(0, 0, z, 1).applyMatrix4(camera.projectionMatrix);
           if (v.w > 0) emoScreen.set(e.id, { x: (v.x / v.w + 1) / 2 * canvas.clientWidth, y: (1 - v.y / v.w) / 2 * canvas.clientHeight });
         });
@@ -1171,7 +1307,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 57';
+      const BUILD = 'сборка 58';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1445,7 +1581,7 @@
         shift = null;
         if (playerMarker) playerMarker.getElement().classList.remove('shift');
         updateButtons();
-        $('mainHint').textContent = magicVisible ? 'Нажмите на эмоцию ближе 50 м, чтобы обратить её.' : 'Считайте эмоции рядом, затем нажмите на эмоцию, чтобы обратить её.';
+        $('mainHint').textContent = magicVisible ? 'Нажмите на эмоцию ближе 50 м, чтобы обратить её или собрать.' : 'Считайте эмоции рядом, затем нажмите на эмоцию, чтобы обратить её и собрать.';
       }
       function startShift() {
         if (busy()) return;
@@ -1479,7 +1615,7 @@
       function resetShift() {
         magicVisible = false; magicMix = 0;
         action = null;
-        reading = turning = null; effects = [];
+        reading = turning = collecting = null; effects = [];
         closeOrb();
         finishShift();
         renderShift();
@@ -1631,6 +1767,7 @@
       $('exploreBtn').addEventListener('click', exploreSelected);
       $('orbLight').addEventListener('click', () => turnOrb('light'));
       $('orbDark').addEventListener('click', () => turnOrb('dark'));
+      $('orbCollect').addEventListener('click', collectOrb);
       $('orbClose').addEventListener('click', closeOrb);
       $('closeSheet').addEventListener('click', closeObject);
       $('closeSheet2').addEventListener('click', closeObject);
