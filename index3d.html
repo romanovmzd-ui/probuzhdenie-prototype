@@ -33,7 +33,6 @@
     /* Обычный мир: карта светлее и нейтральная. Магическое зрение: темнее и сине-фиолетовая.
        Фильтр действует только на саму карту, маркеры остаются яркими. */
     .maplibregl-canvas { filter: none; transition: filter .6s ease; }
-    #map.magic .maplibregl-canvas { filter: sepia(.9) hue-rotate(180deg) saturate(2.1) brightness(.85) contrast(1.1); }
     .maplibregl-ctrl-bottom-right { bottom: 354px; }
     .maplibregl-ctrl-group { background: rgba(14,22,41,.92); border: 1px solid var(--line); }
     .maplibregl-ctrl-group button { background-color: transparent; border-color: var(--line); box-shadow: none; }
@@ -102,7 +101,10 @@
     .node-core.rift { background: radial-gradient(circle at 35% 30%, #ffd4b3, #bd674e 52%, #542d40 80%); box-shadow: 0 0 0 5px rgba(255,154,120,.13), 0 0 22px rgba(255,140,110,.65); }
     .node-core.found { filter: grayscale(.8); opacity: .62; box-shadow: 0 0 0 4px rgba(190,205,225,.09); }
     .player-dot { width: 18px; height: 18px; border: 3px solid white; border-radius: 50%; background: #4b9fff; box-shadow: 0 0 0 8px #4b9fff33, 0 0 22px #4b9fff; }
-    .legend { position: absolute; z-index: 450; right: 12px; bottom: 268px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px; background: rgba(10,16,30,.82); color: #d7e3f5; font-size: 10px; line-height: 1.7; pointer-events: none; }
+    .player-dot.shift { width: 56px; height: 56px; border: 0; display: grid; place-items: center; background: conic-gradient(#8cc4ff calc(var(--p, 0) * 1turn), rgba(255,255,255,.22) 0); box-shadow: 0 0 22px #4b9fffaa; }
+    .player-dot.shift::before { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: #0b1530; }
+    .player-dot.shift::after { content: attr(data-icon); position: relative; font-size: 24px; line-height: 1; color: #fff; }
+    .legend { display: none; position: absolute; z-index: 450; right: 12px; bottom: 268px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px; background: rgba(10,16,30,.82); color: #d7e3f5; font-size: 10px; line-height: 1.7; pointer-events: none; }
     .legend span { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
     .toast { position: absolute; z-index: 900; top: 50%; left: 50%; transform: translate(-50%,-50%); display: none; max-width: 84vw; padding: 12px 15px; border: 1px solid var(--line); border-radius: 13px; background: #101b31f2; color: white; text-align: center; font-size: 12px; box-shadow: 0 12px 35px #0009; }
     .toast.show { display: block; }
@@ -183,10 +185,10 @@
       <div class="stat"><div class="stat-label">Найдено</div><div class="stat-value" id="foundValue">0</div></div>
     </div>
     <div class="toolbar">
-      <button class="primary" id="magicBtn">◉ Магическое зрение: ВКЛ</button>
+      <button class="primary" id="magicBtn">◉ В СУМРАК</button>
       <button id="resetBtn">Сбросить тест</button>
     </div>
-    <div class="hint" id="mainHint">Нажмите на сгусток эмоций ближе 50 м, чтобы обратить его и получить ману.</div>
+    <div class="hint" id="mainHint">Вы в реальности. Сгустки и объекты видны только в Сумраке.</div>
     <div class="footer-note" id="guardNote"></div>
     <div class="footer-note" id="syncNote">Не выполнен вход</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
@@ -201,7 +203,6 @@
       <button type="button" data-speed="100">×100</button>
       <button type="button" id="timeNow">Сейчас</button>
     </div>
-    <div class="time-row" style="margin-top:8px"><button type="button" id="filterBtn">Магия: новая палитра</button></div>
     <div class="time-note" id="timeNote"></div>
   </section>
 
@@ -510,7 +511,7 @@
       }
       function applyStarsVisibility() {
         for (let k = 0; k < 3; k++) {
-          if (map.getLayer('stars-' + k)) map.setLayoutProperty('stars-' + k, 'visibility', magicVisible ? 'visible' : 'none');
+          if (map.getLayer('stars-' + k)) map.setLayoutProperty('stars-' + k, 'visibility', magicMix > 0 ? 'visible' : 'none');
         }
       }
       // Мерцание: три группы звёзд мигают с разной фазой, поэтому поле «переливается»
@@ -518,11 +519,11 @@
       function startTwinkle() {
         if (twinkleTimer) return;
         twinkleTimer = window.setInterval(() => {
-          if (!styleLoaded || !magicVisible || document.hidden) return;
+          if (!styleLoaded || !magicMix || document.hidden) return;
           const t = performance.now() / 1000;
           for (let k = 0; k < 3; k++) {
             if (!map.getLayer('stars-' + k)) continue;
-            map.setPaintProperty('stars-' + k, 'icon-opacity', ['*', ['get', 'o'], 0.8 + 0.2 * Math.sin(t * 2.2 + k * 2.094)]);
+            map.setPaintProperty('stars-' + k, 'icon-opacity', ['*', ['get', 'o'], magicMix * (0.8 + 0.2 * Math.sin(t * 2.2 + k * 2.094))]);
           }
         }, 110);
       }
@@ -600,6 +601,7 @@
         return t * t * (3 - 2 * t);
       }
       let lightLevel = 1;
+      let coloredLevel = -1;    // при какой освещённости перекрашивали дневную карту (чтобы не делать это каждый кадр перехода)
       // ---------- Обычная карта: CARTO Voyager без подписей, усиленный контраст ----------
       const VOYAGER_URL = `https://basemaps.cartocdn.com/gl/voyager-nolabels-gl-style/style.json?key=${CARTO_KEY}`;
       let saturation = 1.9;
@@ -662,30 +664,47 @@
             delete paint['fill-translate-anchor'];
             const layer = { ...l, id: 'day-' + l.id, paint, layout: { ...(l.layout || {}), visibility: 'none' } };
             map.addLayer(layer, map.getLayer('accuracy-fill') ? 'accuracy-fill' : undefined);
-            added.push({ id: layer.id, paint, source: l });
+            added.push({ id: layer.id, paint, source: l, opacity: {} });
           });
           dayLayers = added;
           applyTheme();
         } catch (e) {
           console.warn('Voyager не загрузился', e);
-          toast('Не удалось загрузить светлую карту. Переключите зрение ещё раз.');
+          toast('Не удалось загрузить светлую карту. Проверьте интернет.');
         } finally {
           dayLoading = false;
         }
       }
+      // прозрачность слоя, умноженная на f (число или правило по масштабу)
+      function scaleOpacity(v, f) {
+        if (v === undefined) return f;
+        if (typeof v === 'number') return v * f;
+        if (v.stops) return { ...v, stops: v.stops.map(([z, o]) => [z, o * f]) };
+        if (Array.isArray(v) && /^(interpolate|step)/.test(v[0])) {
+          const first = v[0] === 'step' ? 2 : 4;
+          return v.map((x, i) => (i >= first && (i - first) % 2 === 0 && typeof x === 'number' ? x * f : x));
+        }
+        return f;
+      }
+      function fadeDay() {
+        (dayLayers || []).forEach((d) => {
+          const key = d.source.type + '-opacity';
+          map.setPaintProperty(d.id, key, scaleOpacity(key in d.opacity ? d.opacity[key] : d.paint[key], 1 - magicMix));
+        });
+      }
       function applyTheme() {
         if (!styleLoaded) return;
         try {
-          if (!magicVisible && !dayLayers) { loadVoyager(); return; }   // пока грузится, остаётся тёмная
-          if (!magicVisible) {
-            lightLevel = daylight();
-            dayLayers.forEach(({ id, paint, source }) => {
+          if (!dayLayers) { loadVoyager(); return; }
+          if (magicMix < 1 && Math.abs(daylight() - coloredLevel) > 0.005) {
+            lightLevel = coloredLevel = daylight();
+            dayLayers.forEach(({ id, paint, source, opacity }) => {
               const isBuilding = /building/i.test(source.id + ' ' + source['source-layer']);
               const key = source.type === 'line' ? 'line-opacity' : (isBuilding ? 'fill-opacity' : '');
               if (key && !/boundar|admin|water/i.test(id)) {
                 const own = paint[key] === undefined ? 1 : paint[key];
                 const night = 1 - lightLevel;
-                map.setPaintProperty(id, key, typeof own === 'number' ? own + (1 - own) * night : (night > 0.5 ? 1 : own));
+                opacity[key] = typeof own === 'number' ? own + (1 - own) * night : (night > 0.5 ? 1 : own);
               }
               if (isBuilding && source.type === 'fill') {   // светлый контур домов проявляется с темнотой
                 map.setPaintProperty(id, 'fill-outline-color', lightLevel < 0.5 ? '#9aabd6' : recolor(source, paint['fill-outline-color'] || paint['fill-color'] || '#000000'));
@@ -693,10 +712,11 @@
               Object.keys(paint).filter((k) => k.endsWith('-color')).forEach((k) => map.setPaintProperty(id, k, recolor(source, paint[k])));
             });
           }
-          (dayLayers || []).forEach(({ id }) => map.setLayoutProperty(id, 'visibility', magicVisible ? 'none' : 'visible'));
+          fadeDay();
+          dayLayers.forEach(({ id }) => map.setLayoutProperty(id, 'visibility', magicMix < 1 ? 'visible' : 'none'));
           // заливка круга точности GPS на обычной карте только мешает, оставляем тонкую линию
-          if (map.getLayer('accuracy-fill')) map.setLayoutProperty('accuracy-fill', 'visibility', magicVisible ? 'visible' : 'none');
-          baseLayers.forEach(([id, visibility]) => map.setLayoutProperty(id, 'visibility', magicVisible ? visibility : 'none'));
+          if (map.getLayer('accuracy-fill')) map.setPaintProperty('accuracy-fill', 'fill-opacity', 0.08 * magicMix);
+          baseLayers.forEach(([id, visibility]) => map.setLayoutProperty(id, 'visibility', magicMix > 0 ? visibility : 'none'));
         } catch (e) { console.warn('Не удалось сменить цвета карты', e); }
       }
       map.on('load', () => {
@@ -709,7 +729,7 @@
         map.addLayer({ id: 'accuracy-line', type: 'line', source: 'accuracy', paint: { 'line-color': '#67adff', 'line-opacity': 0.45, 'line-width': 1 } });
         map.addLayer({ id: 'reach-line', type: 'line', source: 'reach', paint: { 'line-color': '#a8dcff', 'line-opacity': 0.7, 'line-width': 1.5, 'line-dasharray': [2, 2] } });
         paintMagic();
-        if (!magicVisible) applyTheme();
+        applyTheme();
         addCrystalLayer();
         try {
           map.addImage('star', makeStarImage(), { pixelRatio: 2 });
@@ -718,7 +738,7 @@
             map.addLayer({
               id: 'stars-' + k, type: 'symbol', source: 'stars', filter: ['==', ['get', 'g'], k],
               layout: { 'icon-image': 'star', 'icon-size': ['get', 's'], 'icon-pitch-alignment': 'viewport', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-anchor': 'center' },
-              paint: { 'icon-opacity': ['get', 'o'] }
+              paint: { 'icon-opacity': ['*', ['get', 'o'], magicMix] }
             });
           }
           applyStarsVisibility();
@@ -729,8 +749,6 @@
       map.on('moveend', () => refreshStars(false));
 
       // ---------- Магическая палитра: перекрашиваем саму карту, а не весь холст ----------
-      let classicFilter = false;      // true: старый CSS-фильтр
-      const originalPaint = new Map();
       // Палитры магического зрения. Чтобы сменить тему, поменяйте magicTheme и вызовите paintMagic().
       const MAGIC_THEMES = {
         blue:   { land: '#0c1a38', bg: '#08132c', water: '#0d3f7a', building: '#1b3566', outline: '#6fa8ff', road: '#8cc4ff', casing: '#17315c' },
@@ -750,9 +768,8 @@
         map.getStyle().layers.forEach((layer) => {
           if (!baseLayers.some(([id]) => id === layer.id) || !['background', 'fill', 'line'].includes(layer.type)) return;
           const key = layer.type + '-color';
-          if (!originalPaint.has(layer.id)) originalPaint.set(layer.id, map.getPaintProperty(layer.id, key));
-          map.setPaintProperty(layer.id, key, classicFilter ? originalPaint.get(layer.id) : magicColor(layer));
-          if (layer.type === 'fill' && /building/i.test(layer.id)) map.setPaintProperty(layer.id, 'fill-outline-color', classicFilter ? (layer.paint || {})['fill-outline-color'] : MAGIC_THEMES[magicTheme].outline);
+          map.setPaintProperty(layer.id, key, magicColor(layer));
+          if (layer.type === 'fill' && /building/i.test(layer.id)) map.setPaintProperty(layer.id, 'fill-outline-color', MAGIC_THEMES[magicTheme].outline);
         });
       }
 
@@ -786,8 +803,8 @@
         const gem = new T.Group();
         const shape = new T.OctahedronGeometry(6);
         shape.scale(1, 1, 1.9);      // вытягиваем вверх
-        const body = new T.MeshPhongMaterial({ color: 0x55d6ff, emissive: 0x3b1d8f, shininess: 120, flatShading: true, side: T.DoubleSide });
-        const edges = new T.LineBasicMaterial({ color: 0xeaf6ff });
+        const body = new T.MeshPhongMaterial({ color: 0x55d6ff, emissive: 0x3b1d8f, shininess: 120, flatShading: true, side: T.DoubleSide, transparent: true });
+        const edges = new T.LineBasicMaterial({ color: 0xeaf6ff, transparent: true });
         gem.add(new T.Mesh(shape, body), new T.LineSegments(new T.EdgesGeometry(shape), edges));
         const ring = new T.Mesh(new T.RingGeometry(8, 9.5, 48), new T.MeshBasicMaterial({ color: 0x9b7bff, transparent: true, opacity: 0.7, side: T.DoubleSide }));
         ring.position.z = 0.5;
@@ -802,7 +819,8 @@
             renderer.autoClear = false;
           },
           render(gl, matrix) {
-            if (!magicVisible) return;
+            if (!magicMix) return;
+            body.opacity = edges.opacity = magicMix; ring.material.opacity = 0.7 * magicMix;
             const obj = pickCrystal(), marker = obj && objectLayers.get(obj.id);
             if (!marker) return;
             const lngLat = [obj.latlng[1], obj.latlng[0]];
@@ -855,7 +873,9 @@
       let watchId = null;
       let objectsInitializedAt = null;
       let objectAnchorIsDemo = true;
-      let magicVisible = true;
+      let magicVisible = false;   // true только когда переход в Сумрак завершён
+      let magicMix = 0;           // 0 = реальность, 1 = Сумрак
+      let shift = null;           // идущий переход
       let demoMode = false;
       let sb = null;            // клиент Supabase (если библиотека загрузилась)
       let currentUser = null;   // вошедший игрок
@@ -903,9 +923,13 @@
       }
       function formatDistance(m) { return m < 1000 ? `${Math.round(m)} м` : `${(m / 1000).toFixed(1)} км`; }
 
+      // прозрачность задаём содержимому: самой обёрткой маркера управляет MapLibre
+      function fadeMarker(marker) { const c = marker.getElement().firstElementChild; if (c) c.style.opacity = magicMix; }
+
       function setMarkerLook(marker, obj, isFound) {
         if (obj.id === crystalId) { marker.getElement().innerHTML = ''; return; }   // вместо значка рисуется 3D-кристалл
         marker.getElement().innerHTML = `<div class="node-core ${obj.type} ${isFound ? 'found' : ''}">${isFound ? '✓' : (obj.glyph || GLYPHS[obj.type] || '✧')}</div>`;
+        fadeMarker(marker);
       }
 
       function createObjectMarkers(origin) {
@@ -926,7 +950,8 @@
             objectLayers.set(obj.id, marker);
           }
           setMarkerLook(marker, obj, isFound);
-          marker.getElement().style.display = magicVisible ? '' : 'none';
+          marker.getElement().style.display = magicMix > 0 ? '' : 'none';
+          fadeMarker(marker);
         });
       }
 
@@ -995,11 +1020,12 @@
         updatePlayerOnMap(point, 10, true);
         createObjectMarkers(DEFAULT_CENTER);
         objectAnchorIsDemo = true;
-        setStatus('<strong>Тестовая позиция активна</strong><br>Это условная точка в центре Милана, не ваши реальные координаты. Нажимайте на карту, чтобы перемещаться, а кнопкой «Собрать эмоции» забирайте звёзды рядом. Для настоящего GPS нажмите верхнюю кнопку.');
+        setStatus('<strong>Тестовая позиция активна</strong><br>Это условная точка в центре Милана, не ваши реальные координаты. Нажимайте на карту, чтобы перемещаться, а в Сумраке нажимайте на сгустки рядом, чтобы получить ману. Для настоящего GPS нажмите верхнюю кнопку.');
         toast('Включена тестовая позиция. GPS не используется.');
       }
 
       function openObject(obj) {
+        if (!magicVisible) return;
         selectedObject = obj;
         $('sheetKicker').textContent = obj.type === 'rift' ? 'Аномалия' : obj.type === 'trace' ? 'Магический след' : 'Магический узел';
         $('sheetTitle').textContent = obj.title;
@@ -1055,7 +1081,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 43';
+      const BUILD = 'сборка 45';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1198,6 +1224,7 @@
       }
       // Общий «конец сессии»: очищаем игру на этом устройстве и возвращаем приветственный экран
       function endSession(notice) {
+        resetShift();
         window.clearTimeout(syncTimer);
         syncTimer = null;
         syncReady = false;
@@ -1317,6 +1344,60 @@
       }
       window.setInterval(syncPlayers, 3000);
 
+      // ---------- Переход между реальностью и Сумраком ----------
+      const SHIFT_MS = 4000;
+      function renderShift() {
+        applyStarsVisibility();
+        if (map.getLayer('stars-0')) for (let k = 0; k < 3; k++) map.setPaintProperty('stars-' + k, 'icon-opacity', ['*', ['get', 'o'], magicMix]);
+        objectLayers.forEach((m) => { m.getElement().style.display = magicMix > 0 ? '' : 'none'; fadeMarker(m); });
+        document.querySelector('.legend').style.display = magicMix === 1 && window.innerWidth >= 700 ? 'block' : 'none';
+        applyTheme();
+        updateFog();
+        if (styleLoaded) map.triggerRepaint();
+      }
+      function finishShift() {
+        shift = null;
+        if (playerMarker) playerMarker.getElement().classList.remove('shift');
+        $('magicBtn').disabled = false;
+        $('magicBtn').textContent = magicVisible ? '◉ В РЕАЛЬНОСТЬ' : '◉ В СУМРАК';
+        $('mainHint').textContent = magicVisible ? 'Нажмите на сгусток эмоций ближе 50 м, чтобы обратить его и получить ману.' : 'Вы в реальности. Сгустки и объекты видны только в Сумраке.';
+      }
+      function startShift() {
+        if (shift) return;
+        if (!playerMarker) { toast('Сначала определите местоположение или включите тестовую позицию.'); return; }
+        if (!dayLayers) { toast('Карта ещё загружается. Попробуйте через пару секунд.'); loadVoyager(); return; }
+        const to = magicMix ? 0 : 1, el = playerMarker.getElement(), start = Date.now();
+        let drawn = 0;
+        shift = { to };
+        magicVisible = false;          // действия доступны только после перехода
+        closeOrb(); closeObject();
+        $('magicBtn').disabled = true;
+        el.dataset.icon = to ? '👁' : '☀';
+        el.style.setProperty('--p', 0);
+        el.classList.add('shift');
+        const run = shift;
+        const step = () => {
+          if (shift !== run) return;   // переход сброшен (выход из аккаунта)
+          const t = Math.min(1, (Date.now() - start) / SHIFT_MS);
+          el.style.setProperty('--p', t);
+          if (t === 1 || Date.now() - drawn > 80) {
+            drawn = Date.now();
+            magicMix = to ? t : 1 - t;
+            renderShift();
+          }
+          if (t < 1) { window.requestAnimationFrame(step); return; }
+          magicVisible = to === 1;
+          finishShift();
+        };
+        step();
+      }
+      function resetShift() {
+        magicVisible = false; magicMix = 0;
+        closeOrb();
+        finishShift();
+        renderShift();
+      }
+
       function setPanel(collapsed) {
         $('mainPanel').classList.toggle('collapsed', collapsed);
         $('panelToggle').textContent = collapsed ? '▴ Развернуть меню' : '▾ Свернуть меню';
@@ -1377,18 +1458,18 @@
         const here = playerPosition || { lat: map.getCenter().lat, lon: map.getCenter().lng };
         if (!map.getLayer('fog')) addFogLayer();
         // радиус: магическое зрение 200 м, обычная карта от 600 м ночью до 900 м днём
-        fogRadius = magicVisible ? 200 : Math.round((600 + 300 * daylight()) / 10) * 10;
+        const dayRadius = 600 + 300 * daylight();
+        fogRadius = dayRadius + (200 - dayRadius) * magicMix;
         // на обычной карте днём дымка светлая, ночью тёмная; в магическом режиме всегда тёмная
-        const level = magicVisible ? 0 : daylight();
+        const level = daylight();
         let mix = [[8, 226], [19, 232], [44, 238]].map(([night, day]) => night + (day - night) * level);
         // рассвет и закат: тёплый оттенок, пока солнце у горизонта
-        if (!magicVisible) {
-          const sun = sunHeight(gameNow(), here.lat, here.lon);
-          const warmth = Math.max(0, 1 - Math.abs(sun - 1) / 8);
-          const rising = sunHeight(gameNow() + 600000, here.lat, here.lon) > sun;
-          const tint = rising ? [240, 168, 186] : [236, 128, 72];   // утро розовое, вечер оранжевый
-          mix = mix.map((v, i) => v + (tint[i] - v) * warmth * 0.85);
-        }
+        const sun = sunHeight(gameNow(), here.lat, here.lon);
+        const warmth = Math.max(0, 1 - Math.abs(sun - 1) / 8);
+        const rising = sunHeight(gameNow() + 600000, here.lat, here.lon) > sun;
+        const tint = rising ? [240, 168, 186] : [236, 128, 72];   // утро розовое, вечер оранжевый
+        mix = mix.map((v, i) => v + (tint[i] - v) * warmth * 0.85);
+        mix = mix.map((v, i) => v + ([8, 19, 44][i] - v) * magicMix);
         const changed = !fogCenter || fogCenter.lat !== here.lat || fogCenter.lon !== here.lon || mix.join() !== fogRGB.join();
         fogCenter = { lat: here.lat, lon: here.lon }; fogRGB = mix;
         if (changed) { map.getContainer().style.background = 'rgb(' + mix.map(Math.round).join(',') + ')'; map.triggerRepaint(); }
@@ -1403,11 +1484,11 @@
         $('timePhase').textContent = level > 0.95 ? 'день' : (level < 0.05 ? 'ночь' : 'сумерки');
         if (!sliderHeld) $('timeSlider').value = d.getHours() * 60 + d.getMinutes();
         document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === clockSpeed));
-        $('timeNote').textContent = magicVisible ? 'Цвета меняются на обычной карте. Выключите магическое зрение, чтобы увидеть.' : '';
+        $('timeNote').textContent = magicVisible ? 'Цвета времени суток видны в реальности.' : '';
       }
       function tickClock() {
         renderClock();
-        if (!magicVisible && Math.abs(daylight() - lightLevel) > 0.005) applyTheme();
+        if (magicMix < 1 && Math.abs(daylight() - lightLevel) > 0.005) applyTheme();
       }
       $('timeBtn').addEventListener('click', () => { $('timePanel').classList.toggle('open'); renderClock(); });
       $('timeClose').addEventListener('click', () => $('timePanel').classList.remove('open'));
@@ -1452,23 +1533,7 @@
 
       $('locateBtn').addEventListener('click', locatePlayer);
       $('demoBtn').addEventListener('click', enableDemoPosition);
-      $('magicBtn').addEventListener('click', () => {
-        magicVisible = !magicVisible;
-        closeOrb();
-        map.getContainer().classList.toggle('magic', magicVisible && classicFilter);
-        $('magicBtn').textContent = `◉ Магическое зрение: ${magicVisible ? 'ВКЛ' : 'ВЫКЛ'}`;
-        objectLayers.forEach((marker) => { marker.getElement().style.display = magicVisible ? '' : 'none'; });
-        applyStarsVisibility();
-        applyTheme();
-        updateCollectButton();
-        $('mainHint').textContent = magicVisible ? 'Нажмите на сгусток эмоций ближе 50 м, чтобы обратить его и получить ману.' : 'Магический слой скрыт: сгустки и объекты не видны.';
-      });
-      $('filterBtn').addEventListener('click', () => {
-        classicFilter = !classicFilter;
-        $('filterBtn').textContent = classicFilter ? 'Магия: старый фильтр' : 'Магия: новая палитра';
-        map.getContainer().classList.toggle('magic', magicVisible && classicFilter);
-        if (styleLoaded) paintMagic();
-      });
+      $('magicBtn').addEventListener('click', startShift);
       $('resetBtn').addEventListener('click', () => {
         if (!window.confirm(currentUser ? 'Сбросить весь прогресс аккаунта? Он будет удалён и на сервере.' : 'Сбросить весь тестовый прогресс на этом устройстве?')) return;
         save = { xp: 0, found: [], items: 0, mana: 0, emo: [] }; emoSet = new Map(); persist(); refreshStars(true);
