@@ -400,10 +400,15 @@
         if (busy() || magicVisible) return;
         if (!playerPosition) { toast('Сначала определите местоположение или включите тестовую позицию.'); return; }
         const from = { ...playerPosition };   // эмоция появится возле места, где начат каст
+        reading = { start: Date.now() };
+        map.triggerRepaint();
         runAction('👂', () => {
+          reading = null;
           const a = Math.random() * 2 * Math.PI, d = 8 + Math.sqrt(Math.random()) * (COLLECT_RADIUS - 10);
           const w = orbWeight(Math.random());
-          save.emotions.push({ id: 'e' + Date.now(), lat: from.lat + d * Math.cos(a) / 111320, lon: from.lon + d * Math.sin(a) / (111320 * Math.cos(from.lat * Math.PI / 180)), w, state: 'neutral', until: Date.now() + LIFE_NEUTRAL });
+          save.emotions.push({ id: 'e' + Date.now(), lat: from.lat + d * Math.cos(a) / 111320, lon: from.lon + d * Math.sin(a) / (111320 * Math.cos(from.lat * Math.PI / 180)), w, state: 'neutral', born: Date.now(), until: Date.now() + LIFE_NEUTRAL });
+          const born = save.emotions[save.emotions.length - 1];
+          effects.push({ lat: born.lat, lon: born.lon, color: 0xf2b300, start: Date.now() });
           persist();
           map.triggerRepaint();
           toast(`Считана эмоция · ${w}`);
@@ -413,10 +418,13 @@
       function turnOrb(side) {
         const target = save.emotions.find((e) => e.id === openOrb);
         if (busy() || !target || target.state !== 'neutral' || emoDistance(target) > COLLECT_RADIUS) return;
+        turning = { id: target.id, side, start: Date.now() };
         runAction(side === 'light' ? '☀' : '🌙', () => {
           const e = save.emotions.find((x) => x.id === target.id);
           if (!e) { toast('Эмоция успела рассеяться.'); return; }
-          if (emoDistance(e) > COLLECT_RADIUS) { toast('Вы отошли слишком далеко: обращение сорвалось.'); return; }
+          if (emoDistance(e) > COLLECT_RADIUS) { if (turning) turning.failed = Date.now(); toast('Вы отошли слишком далеко: обращение сорвалось.'); return; }
+          turning = null;
+          effects.push({ lat: e.lat, lon: e.lon, color: side === 'light' ? 0x168cff : 0xe81c0c, start: Date.now() });
           e.state = side; e.until = Date.now() + LIFE_TURNED;
           save[side] = (save[side] || 0) + 1;
           persist();
@@ -425,6 +433,7 @@
         });
       }
       let openOrb = null;
+      let turning = null;   // эмоция, которая сейчас перекрашивается
       function closeOrb() { openOrb = null; $('orbCard').style.display = 'none'; }
       function showOrb(id) { openOrb = id; $('orbCard').style.display = 'block'; updateOrbCard(); }
       function updateOrbCard() {
@@ -456,50 +465,217 @@
           }
           return new T.Shape(outer.concat(inner.reverse()));
         };
-        const vortex = new T.ExtrudeGeometry([0, 1, 2].map((n) => blade(n * Math.PI * 2 / 3)), { depth: 1.1, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.2, bevelSegments: 2 });
-        vortex.translate(0, 0, -0.55).rotateX(Math.PI / 2);
+        const blades = [0, 1, 2].map((n) => new T.ExtrudeGeometry(blade(n * Math.PI * 2 / 3), { depth: 1.1, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.2, bevelSegments: 2 }).translate(0, 0, -0.55).rotateX(Math.PI / 2));
         const time = { value: 0 };
         // перелив: градиент снизу вверх и бегущий блик; боковые грани темнее, чтобы читалась толщина
-        const shimmer = (low, high, shine) => new T.ShaderMaterial({
+        const COLORS = { neutral: [0xb87a00, 0xffc400, 0xfff0a0], light: [0x0a6cff, 0x22d3ff, 0xd9faff], dark: [0xb50d00, 0xff5c00, 0xffb052] };
+        const shimmer = () => new T.ShaderMaterial({
           side: T.DoubleSide, transparent: true, depthWrite: false,
-          uniforms: { time, low: { value: new T.Color(low) }, high: { value: new T.Color(high) }, shine: { value: new T.Color(shine) } },
+          uniforms: { time, fade: { value: 1 }, turn: { value: 0 }, ...Object.fromEntries(['low', 'high', 'shine', 'low2', 'high2', 'shine2'].map((n) => [n, { value: new T.Color() }])) },
           vertexShader: 'varying vec3 p; varying float face; void main() { p = position; face = abs(normal.y); vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; }',
-          fragmentShader: 'uniform float time; uniform vec3 low; uniform vec3 high; uniform vec3 shine; varying vec3 p; varying float face; void main() { vec3 c = mix(low, high, smoothstep(-5.0, 5.0, p.z)); float band = pow(0.5 + 0.5 * sin((p.x + p.z) * 0.7 - time * 2.2), 6.0); c = mix(c, shine, band * 0.75); gl_FragColor = vec4(c * (0.82 + 0.18 * face), 0.72); }'
+          fragmentShader: `uniform float time; uniform float fade; uniform float turn; uniform vec3 low; uniform vec3 high; uniform vec3 shine; uniform vec3 low2; uniform vec3 high2; uniform vec3 shine2; varying vec3 p; varying float face;
+            void main() {
+              float edge = mix(-0.8, 6.2, turn);                                    // граница нового цвета идёт от центра к кончикам
+              float r = length(p.xz) + 0.25 * sin(atan(p.z, p.x) * 6.0 + time * 4.0) * step(0.001, turn);
+              float m = (1.0 - smoothstep(edge - 0.6, edge + 0.6, r)) * step(0.001, turn);
+              float g = smoothstep(-5.0, 5.0, p.z);
+              vec3 c = mix(mix(low, high, g), mix(low2, high2, g), m);
+              float band = pow(0.5 + 0.5 * sin((p.x + p.z) * 0.7 - time * 2.2), 6.0);
+              c = mix(c, mix(shine, shine2, m), band * 0.75);
+              float front = (1.0 - smoothstep(0.0, 0.9, abs(r - edge))) * step(0.001, turn) * (1.0 - smoothstep(0.85, 1.0, turn));
+              c = mix(c, vec3(1.0), front * 0.7);                                   // светлая кромка на границе
+              gl_FragColor = vec4(c * (0.82 + 0.18 * face), 0.72 * fade);
+            }`
         });
         const depthOnly = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
-        const make = (material) => {
-          const scene = new T.Scene(), group = new T.Group(), spin = new T.Group();
+        const make = () => {
+          const scene = new T.Scene(), group = new T.Group(), spin = new T.Group(), material = shimmer();
           // сначала только глубина, потом цвет: прозрачность ровная, дальние грани не просвечивают
-          spin.add(new T.Mesh(vortex, depthOnly), new T.Mesh(vortex, material));
+          const parts = blades.map((geometry) => {
+            const part = new T.Group();
+            part.add(new T.Mesh(geometry, depthOnly), new T.Mesh(geometry, material));
+            spin.add(part);
+            return part;
+          });
           group.add(spin);
           scene.add(group);
-          return { scene, group, spin };
+          return { scene, group, spin, parts, material };
         };
-        return {
-          time,
-          neutral: make(shimmer(0xb87a00, 0xffc400, 0xfff0a0)),
-          light: make(shimmer(0x0a6cff, 0x22d3ff, 0xd9faff)),
-          dark: make(shimmer(0xb50d00, 0xff5c00, 0xffb052))
-        };
+        return { time, COLORS, neutral: make(), light: make(), dark: make() };
+      }
+      // ---------- Эффекты: волны считывания, силовой луч, искры ----------
+      let reading = null;      // идёт считывание эмоций
+      let effects = [];        // россыпи искр
+      let fx = null;
+      const SPARK_MS = 1600;
+      const metersMatrix = (T, matrix, lat, lon) => {
+        const at = maplibregl.MercatorCoordinate.fromLngLat([lon, lat], 0), k = at.meterInMercatorCoordinateUnits();
+        return new T.Matrix4().fromArray(matrix).multiply(new T.Matrix4().makeTranslation(at.x, at.y, at.z).scale(new T.Vector3(k, -k, k)));
+      };
+      function makeFx(T) {
+        const sceneOf = (object) => { const scene = new T.Scene(); object.frustumCulled = false; scene.add(object); return scene; };
+        // волны: диск на земле, который преломляет уже нарисованную карту
+        const waveMaterial = new T.ShaderMaterial({
+          transparent: true, depthWrite: false, depthTest: false, side: T.DoubleSide,
+          uniforms: { screen: { value: null }, size: { value: new T.Vector2(1, 1) }, age: { value: 0 }, radius: { value: COLLECT_RADIUS }, refract_: { value: 0 } },
+          vertexShader: `uniform float age; uniform float radius; uniform vec2 size; varying float d; varying vec2 dir;
+            void main() {
+              d = length(position.xy) / radius;
+              float wave = sin((d * 3.0 - age * 1.2) * 6.2832);
+              vec3 q = vec3(position.xy, max(0.0, wave) * 2.5 * (1.0 - d));      // гребни приподнимаются над землёй
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0);
+              vec4 out_ = projectionMatrix * modelViewMatrix * vec4(q.xy * 1.05, q.z, 1.0);
+              dir = (out_.xy / out_.w - gl_Position.xy / gl_Position.w) * size;   // направление «от центра» на экране
+            }`,
+          fragmentShader: `uniform sampler2D screen; uniform vec2 size; uniform float age; uniform float refract_; varying float d; varying vec2 dir;
+            void main() {
+              float wave = sin((d * 3.0 - age * 1.2) * 6.2832);
+              float crest = pow(abs(wave), 3.0) * (1.0 - smoothstep(0.75, 1.0, d)) * smoothstep(0.03, 0.15, d) * smoothstep(0.0, 0.5, age);
+              vec2 shift = normalize(dir + 0.0001) * sign(wave) * crest * 16.0 / size;
+              vec3 glint = vec3(0.45, 0.85, 1.0);
+              float light = pow(max(0.0, wave), 8.0) * 0.55;
+              float rim = (1.0 - smoothstep(0.0, 0.015, abs(d - 0.99))) * 0.8;     // граница радиуса действия
+              vec3 bent = mix(texture2D(screen, gl_FragCoord.xy / size + shift).rgb, glint, light);
+              vec4 refracted = vec4(bent, smoothstep(0.0, 0.2, crest));
+              vec4 plain = vec4(glint, crest * 0.4);
+              vec4 c = mix(plain, refracted, refract_);
+              gl_FragColor = vec4(mix(c.rgb, glint, rim), max(c.a, rim));
+            }`
+        });
+        const disc = new T.Mesh(new T.RingGeometry(0.5, COLLECT_RADIUS, 96, 48), waveMaterial);
+        // луч: яркая сердцевина и цветная оболочка с импульсами в сторону эмоции
+        const beamMaterial = (alpha, white) => new T.ShaderMaterial({
+          transparent: true, depthWrite: false, side: T.DoubleSide,
+          uniforms: { color: { value: new T.Color() }, age: { value: 0 }, power: { value: 1 } },
+          vertexShader: 'uniform float age; varying float h; void main() { h = position.y; vec3 q = position; q.xz *= 1.0 + 0.3 * sin(h * 40.0 - age * 18.0); gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0); }',
+          fragmentShader: `uniform vec3 color; uniform float age; uniform float power; varying float h;
+            void main() { float pulse = 0.65 + 0.35 * sin(h * 50.0 - age * 14.0); gl_FragColor = vec4(mix(color, vec3(1.0), ${white.toFixed(2)}), ${alpha.toFixed(2)} * pulse * power); }`
+        });
+        const beam = new T.Group();
+        const shaft = new T.CylinderGeometry(1, 1, 1, 14, 40, true).translate(0, 0.5, 0);
+        [[0.35, 0.95, 0.6], [1.1, 0.4, 0]].forEach(([r, alpha, white]) => {
+          const m = new T.Mesh(shaft, beamMaterial(alpha, white));
+          m.scale.set(r, 1, r);
+          m.frustumCulled = false;
+          beam.add(m);
+        });
+        // искры: точки разлетаются из центра и опадают
+        const N = 70, dirs = new Float32Array(N * 3);
+        for (let i = 0; i < N; i++) {
+          const a = i * 2.39996, up = Math.random() * 1.4 - 0.4, v = 0.5 + Math.random() * 0.5;
+          dirs.set([Math.cos(a) * v, Math.sin(a) * v, up * v], i * 3);
+        }
+        const sparkGeometry = new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(dirs, 3));
+        const sparkMaterial = new T.ShaderMaterial({
+          transparent: true, depthWrite: false,
+          uniforms: { color: { value: new T.Color() }, age: { value: 0 }, ratio: { value: 1 } },
+          vertexShader: `uniform float age; uniform float ratio; varying float seed;
+            void main() {
+              seed = fract(position.x * 37.7 + position.y * 11.3);
+              float travel = 1.0 - pow(1.0 - age, 3.0);
+              vec3 q = position * travel * 18.0;
+              q.z += 9.0 - age * age * 8.0;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0);
+              gl_PointSize = (5.0 + 9.0 * seed) * (1.0 - age * 0.6) * ratio;
+            }`,
+          fragmentShader: `uniform vec3 color; uniform float age; varying float seed;
+            void main() {
+              vec2 q = abs(gl_PointCoord - 0.5) * 2.0;
+              float star = sqrt(q.x) + sqrt(q.y);                       // четырёхлучевая искра
+              if (star > 1.15) discard;
+              float twinkle = 0.7 + 0.3 * sin(age * 40.0 + seed * 20.0);
+              gl_FragColor = vec4(mix(vec3(1.0), color, smoothstep(0.2, 0.8, star)), (1.0 - age * age) * twinkle);
+            }`
+        });
+        return { waves: sceneOf(disc), waveMaterial, beam: sceneOf(beam), beamGroup: beam, sparks: sceneOf(new T.Points(sparkGeometry, sparkMaterial)), sparkMaterial, texture: null, checked: false };
+      }
+      function drawWaves(T, renderer, camera, matrix) {
+        if (!reading || !playerPosition) return;
+        const canvas = map.getCanvas(), u = fx.waveMaterial.uniforms;
+        if (!fx.texture || fx.texture.image.width !== canvas.width || fx.texture.image.height !== canvas.height) {
+          if (fx.texture) fx.texture.dispose();
+          fx.texture = new T.FramebufferTexture(canvas.width, canvas.height, T.RGBAFormat);
+          fx.checked = false;
+        }
+        const gl = map.painter.context.gl;
+        if (!fx.checked) gl.getError();
+        renderer.copyFramebufferToTexture(new T.Vector2(0, 0), fx.texture);
+        if (!fx.checked) { fx.checked = true; u.refract_.value = gl.getError() === 0 ? 1 : 0; }   // не скопировалось: волны без преломления
+        u.screen.value = fx.texture;
+        u.size.value.set(canvas.width, canvas.height);
+        u.age.value = (Date.now() - reading.start) / 1000;
+        camera.projectionMatrix = metersMatrix(T, matrix, playerPosition.lat, playerPosition.lon);
+        renderer.render(fx.waves, camera);
+      }
+      function drawBeam(T, renderer, camera, e, z) {   // camera уже стоит в точке эмоции
+        if (!turning || turning.id !== e.id || turning.failed || !playerPosition) return;
+        const age = (Date.now() - turning.start) / 1000;
+        const from = new T.Vector3((playerPosition.lon - e.lon) * 111320 * Math.cos(e.lat * Math.PI / 180), (playerPosition.lat - e.lat) * 111320, 2);
+        const way = new T.Vector3(0, 0, z).sub(from), length = way.length();
+        fx.beamGroup.position.copy(from);
+        fx.beamGroup.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), way.normalize());
+        fx.beamGroup.scale.set(1, length * Math.min(1, age / 0.7), 1);      // луч «долетает» до цели
+        fx.beamGroup.children.forEach((m) => {
+          m.material.uniforms.color.value.set(turning.side === 'light' ? 0x1fa8ff : 0xff2a12);
+          m.material.uniforms.age.value = age;
+          m.material.uniforms.power.value = Math.min(1, (ACTION_MS / 1000 - age) / 0.4);
+        });
+        renderer.render(fx.beam, camera);
+      }
+      function drawSparks(T, renderer, camera, matrix) {
+        effects = effects.filter((f) => Date.now() - f.start < SPARK_MS);
+        effects.forEach((f) => {
+          const u = fx.sparkMaterial.uniforms;
+          u.color.value.set(f.color);
+          u.age.value = Math.max(0, (Date.now() - f.start) / SPARK_MS);
+          u.ratio.value = window.devicePixelRatio || 1;
+          camera.projectionMatrix = metersMatrix(T, matrix, f.lat, f.lon);
+          renderer.render(fx.sparks, camera);
+        });
       }
       function drawEmotions(T, renderer, camera, matrix) {
         emoScreen.clear();
-        if (!save.emotions.length) return;
+        if (!save.emotions.length && !reading && !effects.length) return;
         if (!faces) faces = makeFaces(T);
+        if (!fx) fx = makeFx(T);
+        drawWaves(T, renderer, camera, matrix);
         const t = performance.now() / 1000, rad = Math.PI / 180, canvas = map.getCanvas();
         save.emotions.forEach((e, n) => {
           const f = faces[e.state], at = maplibregl.MercatorCoordinate.fromLngLat([e.lon, e.lat], 0), k = at.meterInMercatorCoordinateUnits();
           camera.projectionMatrix = new T.Matrix4().fromArray(matrix)
             .multiply(new T.Matrix4().makeTranslation(at.x, at.y, at.z).scale(new T.Vector3(k, -k, k)));
-          const size = 1.25 + 0.35 * (e.w - 10) / 90, z = 9 + Math.sin(t * 2 + n) * 0.8;
+          // появление (2 с): лопасти слетаются по спирали, фигура поднимается от земли
+          const born = e.born ? Math.min(1, (Date.now() - e.born) / 2000) : 1, ease = 1 - Math.pow(1 - born, 3);
+          // обращение: доля 0..1; при срыве плавно откатывается назад
+          let turn = 0, side = e.state;
+          if (turning && turning.id === e.id && e.state === 'neutral') {
+            const failed = turning.failed ? (Date.now() - turning.failed) / 1000 : 0;
+            turn = Math.min(1, ((turning.failed || Date.now()) - turning.start) / ACTION_MS) * Math.max(0, 1 - failed);
+            side = turning.side;
+            if (failed >= 1) turning = null;
+          }
+          const u = f.material.uniforms;
+          ['low', 'high', 'shine'].forEach((name, i) => { u[name].value.set(faces.COLORS[e.state][i]); u[name + '2'].value.set(faces.COLORS[side][i]); });
+          u.turn.value = turn;
+          u.fade.value = Math.min(1, born * 2.5);
+          f.parts.forEach((part, i) => {
+            const a = 1.35 + i * Math.PI * 2 / 3 + (1 - ease) * 2.5, d = (1 - ease) * 7;
+            part.position.set(Math.cos(a) * d, 0, Math.sin(a) * d);
+            part.rotation.y = (1 - ease) * 3;
+          });
+          const size = (1.25 + 0.35 * (e.w - 10) / 90) * (0.35 + 0.65 * ease) * (1 + 0.15 * Math.sin(Math.PI * turn));
+          const z = 1.5 + (7.5 + Math.sin(t * 2 + n) * 0.8) * ease;
           f.group.position.z = z;
           f.group.scale.setScalar(size);
           faces.time.value = t;
-          f.spin.rotation.z = t * 0.5 + n;   // фигура стоит вертикально и медленно крутится параллельно земле, за камерой не следит
+          // фигура стоит вертикально и крутится параллельно земле; при обращении делает полный дополнительный оборот
+          f.spin.rotation.z = t * 0.5 + n + (1 - ease) * 6 + turn * turn * (3 - 2 * turn) * Math.PI * 2;
+          drawBeam(T, renderer, camera, e, z);
           renderer.render(f.scene, camera);
           const v = new T.Vector4(0, 0, z, 1).applyMatrix4(camera.projectionMatrix);
           if (v.w > 0) emoScreen.set(e.id, { x: (v.x / v.w + 1) / 2 * canvas.clientWidth, y: (1 - v.y / v.w) / 2 * canvas.clientHeight });
         });
+        drawSparks(T, renderer, camera, matrix);
         map.triggerRepaint();
       }
 
@@ -986,7 +1162,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 53';
+      const BUILD = 'сборка 55';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1294,6 +1470,7 @@
       function resetShift() {
         magicVisible = false; magicMix = 0;
         action = null;
+        reading = turning = null; effects = [];
         closeOrb();
         finishShift();
         renderShift();
