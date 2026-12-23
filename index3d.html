@@ -179,6 +179,7 @@
     <button id="panelToggle" type="button"></button>
     <div class="mana"><div class="mana-top"><span>Мана</span><b id="manaValue">0 / 100</b></div><div class="mana-bar"><div class="mana-fill" id="manaFill"></div></div></div>
     
+    <button class="primary collect-btn" id="readBtn" type="button">👂 Считать эмоции</button>
     <div class="stats">
       <div class="stat"><div class="stat-label">Уровень</div><div class="stat-value" id="levelValue">1</div></div>
       <div class="stat"><div class="stat-label">Опыт</div><div class="stat-value" id="xpValue">0 / 100</div></div>
@@ -188,7 +189,7 @@
       <button class="primary" id="magicBtn">◉ В СУМРАК</button>
       <button id="resetBtn">Сбросить тест</button>
     </div>
-    <div class="hint" id="mainHint">Вы в реальности. Сгустки и объекты видны только в Сумраке.</div>
+    <div class="hint" id="mainHint">Считайте эмоции рядом, затем нажмите на эмоцию, чтобы обратить её.</div>
     <div class="footer-note" id="guardNote"></div>
     <div class="footer-note" id="syncNote">Не выполнен вход</div>
     <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
@@ -252,14 +253,7 @@
       const DEFAULT_CENTER = [45.4642, 9.19]; // Milan demo center; replaced after GPS permission.
       const INTERACTION_RADIUS = 60;
       const COLLECT_RADIUS = 50;     // радиус сбора эмоций, м
-      // Через сколько собранная звезда вернётся: 2 часа (для проверки было 2 * 60 * 1000, то есть 2 минуты)
-      const RESPAWN_MS = 2 * 60 * 60 * 1000;
       const MANA_MAX = 100;          // максимальная мана
-      const STAR_CELL = 60;          // размер ячейки россыпи, м
-      const ROAD_TILE = 0.005;       // размер «плитки» для загрузки дорог, градусы
-      const ROAD_STEP = 11;          // шаг звёзд-цепочки вдоль дороги, м
-      const ROAD_RADIUS = 350;       // на каком расстоянии от центра рисуем цепочки вдоль дорог, м
-      const STAR_RENDER_RADIUS = 500; // на каком расстоянии от центра карты рисуем звёзды, м
       const SUPABASE_URL = 'https://iwvetkitaowpyprxoxxe.supabase.co';
       const SUPABASE_KEY = 'sb_publishable_v_5AJDauG8FLnKj9IuGlKw_GCxBlrub';
       const CARTO_KEY = 'cb1_5sxg_1_84ab0cb48b6b6c890d7ca3cc';
@@ -361,222 +355,155 @@
         if (src) src.setData(data); else pendingCircles[name] = data;
       }
 
-      // ---------- Звёзды-эмоции ----------
-      // Мир делится на ячейки; в каждой ячейке звёзды появляются по «псевдослучайной» формуле,
-      // которая зависит только от номера ячейки. Поэтому на всех устройствах звёзды одинаковые.
-      const MLAT = 111320;
-      const MLON = 111320 * Math.cos(45.46 * Math.PI / 180);
-      function hash2(x, y, salt) {
-        let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(salt | 0, 1274126177);
-        h = Math.imul(h ^ (h >>> 13), 1274126177);
-        h ^= h >>> 16;
-        return (h >>> 0) / 4294967296;
-      }
-      function smoothStep(t) { return t * t * (3 - 2 * t); }
-      function valueNoise(x, y, scale, salt) {
-        const gx = x / scale, gy = y / scale;
-        const x0 = Math.floor(gx), y0 = Math.floor(gy);
-        const tx = smoothStep(gx - x0), ty = smoothStep(gy - y0);
-        const a = hash2(x0, y0, salt), b = hash2(x0 + 1, y0, salt), c = hash2(x0, y0 + 1, salt), d = hash2(x0 + 1, y0 + 1, salt);
-        const top = a + (b - a) * tx, bottom = c + (d - c) * tx;
-        return top + (bottom - top) * ty;
-      }
-      // ---------- Дороги из OpenStreetMap ----------
-      // Вдоль улиц звёзды выстраиваются цепочками. Дороги берём из OpenStreetMap (Overpass API) плитками и запоминаем.
-      const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-      // «вес» дороги: пешеходные места привлекают больше людей, автомагистрали меньше
-      const ROAD_WEIGHT = { pedestrian: 1, footway: 1, steps: 0.8, living_street: 0.85, residential: 0.7, unclassified: 0.55, tertiary: 0.5, secondary: 0.4, primary: 0.35 };
-      const roadTiles = new Map();
-      const roadQueue = [];
-      let roadActive = 0;
-      let roadWarned = false;
-
-      function ensureRoadsAround(lat, lon, radius, priority) {
-        const dLat = radius / MLAT, dLon = radius / MLON;
-        const tx0 = Math.floor((lon - dLon) / ROAD_TILE), tx1 = Math.floor((lon + dLon) / ROAD_TILE);
-        const ty0 = Math.floor((lat - dLat) / ROAD_TILE), ty1 = Math.floor((lat + dLat) / ROAD_TILE);
-        for (let tx = tx0; tx <= tx1; tx++) {
-          for (let ty = ty0; ty <= ty1; ty++) {
-            const key = tx + '_' + ty, t = roadTiles.get(key);
-            if (t && (t.status === 'loading' || t.status === 'ok')) continue;
-            if (t && t.status === 'fail' && Date.now() - t.failedAt < 60000) continue;
-            roadTiles.set(key, { status: 'loading', ways: [] });
-            if (priority) roadQueue.unshift([tx, ty]); else roadQueue.push([tx, ty]);
-          }
-        }
-        pumpRoadQueue();
-      }
-      function pumpRoadQueue() {
-        while (roadActive < 2 && roadQueue.length) {
-          const here = playerPosition || { lat: map.getCenter().lat, lon: map.getCenter().lng };
-          const dist = (t) => distanceM(here.lat, here.lon, (t[1] + 0.5) * ROAD_TILE, (t[0] + 0.5) * ROAD_TILE);
-          roadQueue.sort((a, b) => dist(a) - dist(b));
-          const item = roadQueue.shift();
-          roadActive++;
-          fetchRoadTile(item[0], item[1]).then(() => { roadActive--; pumpRoadQueue(); });
-        }
-      }
-      async function fetchRoadTile(tx, ty) {
-        const key = tx + '_' + ty;
-        const south = ty * ROAD_TILE, west = tx * ROAD_TILE, north = south + ROAD_TILE, east = west + ROAD_TILE;
-        const types = Object.keys(ROAD_WEIGHT).join('|');
-        const query = `[out:json][timeout:25];way["highway"~"^(${types})$"]["access"!~"private|no"]["foot"!~"private|no"]["tunnel"!="yes"]["bridge"!="yes"](${south},${west},${north},${east});out geom;`;
-        const cacheKey = 'roads2_' + key;
-        const done = (ways) => { roadTiles.set(key, { status: 'ok', ways }); refreshStars(true); updateCollectButton(); };
-        try {
-          const saved = JSON.parse(localStorage.getItem(cacheKey));
-          if (saved && Date.now() - saved.t < 7 * 24 * 3600 * 1000) { done(saved.ways); return; }
-        } catch (_) {}
-        const ask = async (url, delay) => {
-          if (delay) await new Promise((r) => window.setTimeout(r, delay));
-          const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query) });
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          return res.json();
-        };
-        try {
-          // второй сервер спрашиваем, если первый за 3 секунды не успел; берём тот ответ, что пришёл раньше
-          const json = await Promise.any(OVERPASS.map((url, n) => ask(url, n * 3000)));
-          const ways = (json.elements || []).filter((el) => el.type === 'way' && Array.isArray(el.geometry) && el.geometry.length > 1).map((el) => {
-              const pts = el.geometry.filter((g) => g).map((g) => [g.lon * MLON, g.lat * MLAT]);
-              let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-              pts.forEach((p) => { if (p[0] < minX) minX = p[0]; if (p[0] > maxX) maxX = p[0]; if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]; });
-              const w = ROAD_WEIGHT[(el.tags || {}).highway];
-              return { id: el.id, pts, weight: w === undefined ? 0.5 : w, minX, maxX, minY, maxY };
-            }).filter((w) => w.pts.length > 1);
-          try { localStorage.setItem(cacheKey, JSON.stringify({ t: Date.now(), ways })); } catch (_) {}
-          done(ways);
-          return;
-        } catch (e) { console.warn('Дороги: не вышло', e); }
-        roadTiles.set(key, { status: 'fail', ways: [], failedAt: Date.now() });
-        if (!roadWarned) { roadWarned = true; toast('Дороги не загрузились: эмоции появятся позже.'); }
-      }
-      // Сгустки эмоций: в ячейке 100×100 м раз в 2 часа может появиться один сгусток, только на дороге.
-      // Считается по формуле из номера ячейки и времени, поэтому у всех игроков сгустки одинаковые.
-      const ORB_CELL = 100, ORB_CHANCE = 0.5;
+      // ---------- Эмоции игрока ----------
+      // Игрок считывает эмоции сам; видит их только он, они хранятся в его прогрессе.
+      const ACTION_MS = 10000;
+      const LIFE_NEUTRAL = 5 * 60 * 1000, LIFE_TURNED = 10 * 60 * 1000;
       const ORB_ODDS = [[10, 70], [20, 20], [30, 5], [40, 2], [50, 1.2], [60, 0.8], [70, 0.5], [80, 0.3], [90, 0.15], [100, 0.05]];
+      const EMO_NAMES = { neutral: 'Нейтральная эмоция', light: 'Эмоция Света', dark: 'Эмоция Тьмы' };
       function orbWeight(r) {
         let sum = 0;
         for (const [w, chance] of ORB_ODDS) { sum += chance / 100; if (r < sum) return w; }
         return 10;
       }
-      function roadPointsInCell(x0, y0) {
-        for (const x of [x0, x0 + ORB_CELL]) for (const y of [y0, y0 + ORB_CELL]) {
-          const t = roadTiles.get(Math.floor(x / MLON / ROAD_TILE) + '_' + Math.floor(y / MLAT / ROAD_TILE));
-          if (!t || t.status !== 'ok') return [];   // дороги здесь ещё не загружены
-        }
-        const ways = new Map();
-        roadTiles.forEach((t) => t.ways.forEach((w) => {
-          if (w.maxX >= x0 && w.minX <= x0 + ORB_CELL && w.maxY >= y0 && w.minY <= y0 + ORB_CELL) ways.set(w.id, w);
-        }));
-        const out = [];
-        Array.from(ways.values()).sort((a, b) => a.id - b.id).forEach((w) => {
-          for (let i = 0; i < w.pts.length - 1; i++) {
-            const [x1, y1] = w.pts[i], [x2, y2] = w.pts[i + 1];
-            const n = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 10);
-            for (let m = 0; m < n; m++) {
-              const x = x1 + (x2 - x1) * m / n, y = y1 + (y2 - y1) * m / n;
-              if (x >= x0 && x < x0 + ORB_CELL && y >= y0 && y < y0 + ORB_CELL) out.push([x, y]);
-            }
-          }
+      let action = null;               // идущее действие
+      const emoScreen = new Map();     // где эмоция сейчас на экране (для нажатий)
+      const busy = () => !!(action || shift);
+
+      function updateButtons() {
+        const b = busy();
+        $('magicBtn').disabled = b;
+        $('magicBtn').textContent = b ? 'Игрок занят' : (magicVisible ? '◉ В РЕАЛЬНОСТЬ' : '◉ В СУМРАК');
+        $('readBtn').disabled = b || magicVisible;
+        $('readBtn').textContent = b ? 'Игрок занят' : (magicVisible ? 'Считать эмоции можно только в реальности' : '👂 Считать эмоции');
+        updateOrbCard();
+      }
+      function runAction(icon, done) {
+        const el = playerMarker.getElement(), start = Date.now(), run = action = {};
+        el.dataset.icon = icon;
+        el.style.setProperty('--p', 0);
+        el.classList.add('shift');
+        closeOrb(); closeObject(); updateButtons();
+        const step = () => {
+          if (action !== run) return;   // действие сброшено (выход из аккаунта)
+          const t = Math.min(1, (Date.now() - start) / ACTION_MS);
+          el.style.setProperty('--p', t);
+          if (t < 1) { window.requestAnimationFrame(step); return; }
+          action = null;
+          el.classList.remove('shift');
+          done();
+          updateButtons();
+        };
+        step();
+      }
+      function readEmotions() {
+        if (busy() || magicVisible) return;
+        if (!playerPosition) { toast('Сначала определите местоположение или включите тестовую позицию.'); return; }
+        const from = { ...playerPosition };   // эмоция появится возле места, где начат каст
+        runAction('👂', () => {
+          const a = Math.random() * 2 * Math.PI, d = 8 + Math.sqrt(Math.random()) * (COLLECT_RADIUS - 10);
+          const w = orbWeight(Math.random());
+          save.emotions.push({ id: 'e' + Date.now(), lat: from.lat + d * Math.cos(a) / 111320, lon: from.lon + d * Math.sin(a) / (111320 * Math.cos(from.lat * Math.PI / 180)), w, state: 'neutral', until: Date.now() + LIFE_NEUTRAL });
+          persist();
+          map.triggerRepaint();
+          toast(`Считана эмоция · ${w}`);
         });
-        return out;
       }
-      function generateStars(lat, lon, radius) {
-        const cx = lon * MLON, cy = lat * MLAT, out = [];
-        for (let ix = Math.floor((cx - radius) / ORB_CELL); ix <= Math.floor((cx + radius) / ORB_CELL); ix++) {
-          for (let iy = Math.floor((cy - radius) / ORB_CELL); iy <= Math.floor((cy + radius) / ORB_CELL); iy++) {
-            const slot = Math.floor((Date.now() + hash2(ix, iy, 1) * RESPAWN_MS) / RESPAWN_MS);   // у каждой ячейки свой момент смены
-            if (hash2(ix, iy, slot) > ORB_CHANCE) continue;
-            const pts = roadPointsInCell(ix * ORB_CELL, iy * ORB_CELL);
-            if (!pts.length) continue;
-            const [x, y] = pts[Math.floor(hash2(iy, ix, slot + 7) * pts.length)];
-            const w = orbWeight(hash2(ix + 17, iy - 31, slot)), k = (w - 10) / 90;
-            out.push({ id: `o${ix}_${iy}_${slot}`, lat: y / MLAT, lon: x / MLON, w, s: 0.5 + 0.55 * k, o: 0.6 + 0.4 * k, g: (ix + iy) & 1 ? 1 : (ix & 2 ? 2 : 0) });
-          }
-        }
-        return out;
+      const emoDistance = (e) => playerPosition ? distanceM(playerPosition.lat, playerPosition.lon, e.lat, e.lon) : Infinity;
+      function turnOrb(side) {
+        const target = save.emotions.find((e) => e.id === openOrb);
+        if (busy() || !target || target.state !== 'neutral' || emoDistance(target) > COLLECT_RADIUS) return;
+        runAction(side === 'light' ? '☀' : '🌙', () => {
+          const e = save.emotions.find((x) => x.id === target.id);
+          if (!e) { toast('Эмоция успела рассеяться.'); return; }
+          if (emoDistance(e) > COLLECT_RADIUS) { toast('Вы отошли слишком далеко: обращение сорвалось.'); return; }
+          e.state = side; e.until = Date.now() + LIFE_TURNED;
+          save[side] = (save[side] || 0) + 1;
+          persist();
+          map.triggerRepaint();
+          toast(side === 'light' ? 'Эмоция обращена к Свету' : 'Эмоция обращена к Тьме');
+        });
       }
-      let lastStarsCenter = null;
-      function refreshStars(force) {
-        const src = map.getSource('stars');
-        if (!src) return;
-        const c = map.getCenter();
-        ensureRoadsAround(c.lat, c.lng, ROAD_RADIUS, false);
-        if (!force && lastStarsCenter && distanceM(c.lat, c.lng, lastStarsCenter.lat, lastStarsCenter.lng) < 150) return;
-        lastStarsCenter = { lat: c.lat, lng: c.lng };
-        const features = generateStars(c.lat, c.lng, STAR_RENDER_RADIUS)
-          .filter((p) => !emoSet.has(p.id))
-          .map((p) => ({ type: 'Feature', properties: { s: p.s, g: p.g, o: p.o, w: p.w, id: p.id }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } }));
-        src.setData({ type: 'FeatureCollection', features });
-      }
-      function applyStarsVisibility() {
-        for (let k = 0; k < 3; k++) {
-          if (map.getLayer('stars-' + k)) map.setLayoutProperty('stars-' + k, 'visibility', magicMix > 0 ? 'visible' : 'none');
-        }
-      }
-      // Мерцание: три группы звёзд мигают с разной фазой, поэтому поле «переливается»
-      let twinkleTimer = null;
-      function startTwinkle() {
-        if (twinkleTimer) return;
-        twinkleTimer = window.setInterval(() => {
-          if (!styleLoaded || !magicMix || document.hidden) return;
-          const t = performance.now() / 1000;
-          for (let k = 0; k < 3; k++) {
-            if (!map.getLayer('stars-' + k)) continue;
-            map.setPaintProperty('stars-' + k, 'icon-opacity', ['*', ['get', 'o'], magicMix * (0.8 + 0.2 * Math.sin(t * 2.2 + k * 2.094))]);
-          }
-        }, 110);
-      }
-      function makeStarImage() {
-        const size = 96, c = document.createElement('canvas');
-        c.width = c.height = size;
-        const g = c.getContext('2d'), m = size / 2;
-        const grad = g.createRadialGradient(m, m, 0, m, m, m);
-        grad.addColorStop(0, 'rgba(255,255,255,0.8)');
-        grad.addColorStop(1, 'rgba(200,205,215,0)');
-        g.fillStyle = grad; g.fillRect(0, 0, size, size);
-        g.beginPath();
-        for (let a = 0; a <= Math.PI * 5; a += 0.1) {
-          const r = 2 + a * 2.2, x = m + r * Math.cos(a), y = m + r * Math.sin(a);
-          if (a === 0) g.moveTo(x, y); else g.lineTo(x, y);
-        }
-        g.lineCap = 'round';
-        g.strokeStyle = '#555c6b'; g.lineWidth = 8; g.stroke();
-        g.strokeStyle = '#ffffff'; g.lineWidth = 4.5; g.stroke();
-        return g.getImageData(0, 0, size, size);
-      }
-      // раз в 10 секунд: появляются новые сгустки, старые уходят
-      window.setInterval(() => {
-        emoSet.forEach((time, id) => { if (Date.now() - time >= RESPAWN_MS) emoSet.delete(id); });
-        save.emo = Array.from(emoSet);
-        if (styleLoaded && !document.hidden) refreshStars(true);
-        updateCollectButton();
-      }, 10000);
       let openOrb = null;
       function closeOrb() { openOrb = null; $('orbCard').style.display = 'none'; }
-      function showOrb(orb) { openOrb = orb; $('orbCard').style.display = 'block'; updateCollectButton(); }
-      // обновляет открытую карточку: расстояние могло измениться
-      function updateCollectButton() {
+      function showOrb(id) { openOrb = id; $('orbCard').style.display = 'block'; updateOrbCard(); }
+      function updateOrbCard() {
         if (!openOrb) return;
-        if (!magicVisible || emoSet.has(openOrb.id)) { closeOrb(); return; }
-        const near = playerPosition && distanceM(playerPosition.lat, playerPosition.lon, openOrb.lat, openOrb.lon) <= COLLECT_RADIUS;
-        const full = save.mana >= MANA_MAX;
-        $('orbTitle').textContent = `Сгусток эмоций · ${openOrb.w}`;
-        $('orbNote').textContent = !near ? 'вне досягаемости' : (full ? 'Мана полна' : `+${Math.min(openOrb.w, MANA_MAX - save.mana)} маны`);
-        $('orbLight').disabled = $('orbDark').disabled = !near || full;
+        const e = save.emotions.find((x) => x.id === openOrb);
+        if (!e) { closeOrb(); return; }
+        const near = emoDistance(e) <= COLLECT_RADIUS, left = Math.max(0, Math.ceil((e.until - Date.now()) / 1000));
+        $('orbTitle').textContent = `${EMO_NAMES[e.state]} · ${e.w}`;
+        $('orbNote').textContent = `Рассеется через ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` + (e.state === 'neutral' && !near ? ' · вне досягаемости' : '');
+        ['orbLight', 'orbDark'].forEach((id) => { $(id).style.display = e.state === 'neutral' ? '' : 'none'; $(id).disabled = !near || busy(); });
       }
-      function turnOrb(side) {
-        updateCollectButton();
-        if (!openOrb || $('orbLight').disabled) return;
-        const gain = Math.min(openOrb.w, MANA_MAX - save.mana);
-        emoSet.set(openOrb.id, Date.now());
-        save.emo = Array.from(emoSet);
-        save.mana += gain;
-        save[side] = (save[side] || 0) + 1;
-        closeOrb();
-        persist();
-        refreshStars(true);
-        toast(`${side === 'light' ? 'Обращено к Свету' : 'Обращено к Тьме'}: +${gain} маны`);
+      window.setInterval(() => {
+        const alive = save.emotions.filter((e) => e.until > Date.now());
+        if (alive.length !== save.emotions.length) { save.emotions = alive; persist(); map.triggerRepaint(); }
+        updateOrbCard();
+      }, 1000);
+
+      // ---------- 3D-смайлики ----------
+      let faces = null;
+      function makeFaces(T) {
+        const mat = (color, glow) => new T.MeshPhongMaterial({ color, emissive: glow || 0x000000, side: T.DoubleSide });
+        const flat = (color, opacity) => new T.MeshBasicMaterial({ color, side: T.DoubleSide, transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending });
+        const ink = mat(0x14161f);
+        const make = (state, skin, glow) => {
+          const scene = new T.Scene(), group = new T.Group(), extra = [];
+          const add = (geometry, material, x, y, z) => { const m = new T.Mesh(geometry, material); m.position.set(x, y, z); group.add(m); return m; };
+          add(new T.SphereGeometry(4.5, 32, 24), mat(skin, glow), 0, 0, 0);
+          [-1.5, 1.5].forEach((x) => add(new T.SphereGeometry(0.6, 12, 10), ink, x, -4.15, 1.1));
+          if (state === 'neutral') add(new T.BoxGeometry(3, 0.4, 0.5), ink, 0, -4.25, -1.4);
+          else {
+            const arc = Math.PI * 0.7, shape = new T.TorusGeometry(2, 0.3, 8, 24, arc);
+            shape.rotateZ((state === 'light' ? -Math.PI / 2 : Math.PI / 2) - arc / 2);
+            add(shape, ink, 0, -4.2, state === 'light' ? 0 : -3).rotation.x = Math.PI / 2;
+            const halo = state === 'light' ? 0x3aa0ff : 0xff2a2a;
+            add(new T.SphereGeometry(5.6, 24, 16), flat(halo, 0.16), 0, 0, 0);
+            add(new T.SphereGeometry(6.8, 24, 16), flat(halo, 0.08), 0, 0, 0);
+          }
+          if (state === 'light') {
+            for (let i = 0; i < 6; i++) extra.push(add(new T.OctahedronGeometry(0.55), flat(0xcfeeff, 0.95), 0, 0, 0));
+          }
+          if (state === 'dark') {
+            [[-1.6, 1], [1.6, -1]].forEach(([x, dir]) => { add(new T.BoxGeometry(2.1, 0.4, 0.5), ink, x, -4, 2.3).rotation.y = 0.45 * dir; });
+            [[-1.7, 0xff5a1f, 1.1], [0, 0xff8a1f, 1.5], [1.7, 0xff5a1f, 1.1], [0, 0xffd23f, 0.8]].forEach(([x, color, size]) => {
+              const cone = new T.ConeGeometry(1.2 * size, 3.6 * size, 10);
+              cone.rotateX(Math.PI / 2);
+              extra.push(add(cone, flat(color, 0.85), x, 0, 4.2 + 1.3 * size));
+            });
+          }
+          const sun = new T.DirectionalLight(0xffffff, 0.65);
+          sun.position.set(-1, -2, 2);
+          scene.add(group, sun, new T.AmbientLight(0xffffff, 0.55));
+          return { scene, group, extra };
+        };
+        return { neutral: make('neutral', 0xf2f4f8), light: make('light', 0x59b8ff, 0x0b3a73), dark: make('dark', 0xe23b3b, 0x4a0808) };
+      }
+      function drawEmotions(T, renderer, camera, matrix) {
+        emoScreen.clear();
+        if (!save.emotions.length) return;
+        if (!faces) faces = makeFaces(T);
+        const t = performance.now() / 1000, rad = Math.PI / 180, canvas = map.getCanvas();
+        save.emotions.forEach((e, n) => {
+          const f = faces[e.state], at = maplibregl.MercatorCoordinate.fromLngLat([e.lon, e.lat], 0), k = at.meterInMercatorCoordinateUnits();
+          camera.projectionMatrix = new T.Matrix4().fromArray(matrix)
+            .multiply(new T.Matrix4().makeTranslation(at.x, at.y, at.z).scale(new T.Vector3(k, -k, k)));
+          const size = 1 + 0.35 * (e.w - 10) / 90, z = 9 + Math.sin(t * 2 + n) * 0.8;
+          f.group.position.z = z;
+          f.group.scale.setScalar(size);
+          f.group.rotation.set(-(90 - map.getPitch()) * rad, 0, -map.getBearing() * rad, 'ZYX');   // лицом к камере
+          if (e.state === 'light') f.extra.forEach((spark, i) => {
+            const a = t * 1.7 + i * Math.PI / 3;
+            spark.position.set(Math.cos(a) * 6.8, Math.sin(a) * 6.8, Math.sin(t * 3 + i * 2) * 4);
+            spark.scale.setScalar(0.6 + 0.5 * Math.abs(Math.sin(t * 5 + i)));
+          });
+          if (e.state === 'dark') f.extra.forEach((flame, i) => flame.scale.set(1, 1, 0.8 + 0.3 * Math.abs(Math.sin(t * 9 + i * 1.7))));
+          renderer.render(f.scene, camera);
+          const v = new T.Vector4(0, 0, z, 1).applyMatrix4(camera.projectionMatrix);
+          if (v.w > 0) emoScreen.set(e.id, { x: (v.x / v.w + 1) / 2 * canvas.clientWidth, y: (1 - v.y / v.w) / 2 * canvas.clientHeight });
+        });
+        map.triggerRepaint();
       }
 
       // ---------- Время суток (влияет только на цвета обычной карты) ----------
@@ -731,22 +658,7 @@
         paintMagic();
         applyTheme();
         addCrystalLayer();
-        try {
-          map.addImage('star', makeStarImage(), { pixelRatio: 2 });
-          map.addSource('stars', { type: 'geojson', data: EMPTY_FC });
-          for (let k = 0; k < 3; k++) {
-            map.addLayer({
-              id: 'stars-' + k, type: 'symbol', source: 'stars', filter: ['==', ['get', 'g'], k],
-              layout: { 'icon-image': 'star', 'icon-size': ['get', 's'], 'icon-pitch-alignment': 'viewport', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-anchor': 'center' },
-              paint: { 'icon-opacity': ['*', ['get', 'o'], magicMix] }
-            });
-          }
-          applyStarsVisibility();
-          refreshStars(true);
-          startTwinkle();
-        } catch (e) { console.warn('Звёзды не добавились', e); }
       });
-      map.on('moveend', () => refreshStars(false));
 
       // ---------- Магическая палитра: перекрашиваем саму карту, а не весь холст ----------
       // Палитры магического зрения. Чтобы сменить тему, поменяйте magicTheme и вызовите paintMagic().
@@ -819,6 +731,8 @@
             renderer.autoClear = false;
           },
           render(gl, matrix) {
+            renderer.resetState();
+            drawEmotions(T, renderer, camera, matrix);
             if (!magicMix) return;
             body.opacity = edges.opacity = magicMix; ring.material.opacity = 0.7 * magicMix;
             const obj = pickCrystal(), marker = obj && objectLayers.get(obj.id);
@@ -844,16 +758,12 @@
           }
         });
       }
-      // В тестовом режиме тап по карте перемещает игрока (чтобы проверять сбор без прогулок)
+      // Нажатие по эмоции открывает карточку; в тестовом режиме нажатие по карте перемещает игрока
       map.on('click', (e) => {
         if (Date.now() - lastRotateAt < 300) return;   // это был поворот, а не нажатие
-        const p = e.point, layers = [0, 1, 2].map((k) => 'stars-' + k).filter((id) => map.getLayer(id));
-        const hit = magicVisible && layers.length ? map.queryRenderedFeatures([[p.x - 8, p.y - 8], [p.x + 8, p.y + 8]], { layers })[0] : null;
-        if (hit) {
-          const [lon, lat] = hit.geometry.coordinates;
-          showOrb({ id: hit.properties.id, w: hit.properties.w, lat, lon });
-          return;
-        }
+        let hit = null, best = 30;
+        emoScreen.forEach((p, id) => { const d = Math.hypot(p.x - e.point.x, p.y - e.point.y); if (d < best) { best = d; hit = id; } });
+        if (hit) { if (!busy()) showOrb(hit); return; }
         closeOrb();
         if (!demoMode) return;
         updatePlayerOnMap({ latitude: e.lngLat.lat, longitude: e.lngLat.lng }, 10, false);
@@ -865,7 +775,6 @@
 
       const $ = (id) => document.getElementById(id);
       let save = loadSave();
-      let emoSet = new Map(save.emo);
       let playerPosition = null;
       let playerMarker = null;
       let accuracyCircle = null;
@@ -891,7 +800,7 @@
 
       function normalizeSave(parsed) {
         parsed = parsed || {};
-        return { xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0, mana: Math.min(MANA_MAX, Math.max(0, Number(parsed.mana) || 0)), light: Number(parsed.light) || 0, dark: Number(parsed.dark) || 0, emo: Array.isArray(parsed.emo) ? parsed.emo.filter((e) => Array.isArray(e) && Date.now() - e[1] < RESPAWN_MS) : [] };
+        return { xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0, mana: Math.min(MANA_MAX, Math.max(0, Number(parsed.mana) || 0)), light: Number(parsed.light) || 0, dark: Number(parsed.dark) || 0, emotions: Array.isArray(parsed.emotions) ? parsed.emotions.filter((e) => e && EMO_NAMES[e.state] && e.until > Date.now()) : [] };
       }
       function loadSave() {
         try { return normalizeSave(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); }
@@ -905,7 +814,7 @@
         $('foundValue').textContent = String(save.found.length);
         $('manaValue').textContent = `${save.mana} / ${MANA_MAX}`;
         $('manaFill').style.width = `${(save.mana / MANA_MAX) * 100}%`;
-        updateCollectButton();
+        updateOrbCard();
       }
       function setStatus(html) { $('status').innerHTML = html; }
       function toast(message) {
@@ -968,8 +877,7 @@
         }
         setCircle('accuracy', coords.latitude, coords.longitude, Math.max(accuracy || 20, 10));
         setCircle('reach', coords.latitude, coords.longitude, COLLECT_RADIUS);
-        ensureRoadsAround(coords.latitude, coords.longitude, 150, true);
-        updateCollectButton();
+        updateOrbCard();
         // камера всегда следует за игроком; во время жеста двумя пальцами не перебиваем его
         if (pan) map.easeTo({ center: lngLat, zoom: 17, duration: 800 });
         else if (!map.isZooming() && !map.isRotating()) map.easeTo({ center: lngLat, duration: 500 });
@@ -1020,7 +928,7 @@
         updatePlayerOnMap(point, 10, true);
         createObjectMarkers(DEFAULT_CENTER);
         objectAnchorIsDemo = true;
-        setStatus('<strong>Тестовая позиция активна</strong><br>Это условная точка в центре Милана, не ваши реальные координаты. Нажимайте на карту, чтобы перемещаться, а в Сумраке нажимайте на сгустки рядом, чтобы получить ману. Для настоящего GPS нажмите верхнюю кнопку.');
+        setStatus('<strong>Тестовая позиция активна</strong><br>Это условная точка в центре Милана, не ваши реальные координаты. Нажимайте на карту, чтобы перемещаться, а кнопкой «Считать эмоции» вызывайте эмоции рядом. Для настоящего GPS нажмите верхнюю кнопку.');
         toast('Включена тестовая позиция. GPS не используется.');
       }
 
@@ -1081,7 +989,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 45';
+      const BUILD = 'сборка 46';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1152,7 +1060,7 @@
         else $('syncNote').textContent = `Аккаунт: ${currentUser.email} · сохранено на сервере`;
       }
       function resetLocalProgressView() {
-        refreshStars(true);
+        map.triggerRepaint();
         if (objectsInitializedAt) createObjectMarkers(objectsInitializedAt);
       }
       async function pullProgress() {
@@ -1163,7 +1071,6 @@
         }
         if (data && data.progress && typeof data.progress === 'object' && Object.keys(data.progress).length) {
           save = normalizeSave(data.progress);
-          emoSet = new Map(save.emo);
           localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
           renderStats();
           resetLocalProgressView();
@@ -1233,7 +1140,6 @@
         currentUser = null;
         if (watchId !== null && navigator.geolocation) { try { navigator.geolocation.clearWatch(watchId); } catch (_) {} watchId = null; }
         save = normalizeSave({});
-        emoSet = new Map();
         localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
         renderStats();
         resetLocalProgressView();
@@ -1347,8 +1253,6 @@
       // ---------- Переход между реальностью и Сумраком ----------
       const SHIFT_MS = 4000;
       function renderShift() {
-        applyStarsVisibility();
-        if (map.getLayer('stars-0')) for (let k = 0; k < 3; k++) map.setPaintProperty('stars-' + k, 'icon-opacity', ['*', ['get', 'o'], magicMix]);
         objectLayers.forEach((m) => { m.getElement().style.display = magicMix > 0 ? '' : 'none'; fadeMarker(m); });
         document.querySelector('.legend').style.display = magicMix === 1 && window.innerWidth >= 700 ? 'block' : 'none';
         applyTheme();
@@ -1358,12 +1262,11 @@
       function finishShift() {
         shift = null;
         if (playerMarker) playerMarker.getElement().classList.remove('shift');
-        $('magicBtn').disabled = false;
-        $('magicBtn').textContent = magicVisible ? '◉ В РЕАЛЬНОСТЬ' : '◉ В СУМРАК';
-        $('mainHint').textContent = magicVisible ? 'Нажмите на сгусток эмоций ближе 50 м, чтобы обратить его и получить ману.' : 'Вы в реальности. Сгустки и объекты видны только в Сумраке.';
+        updateButtons();
+        $('mainHint').textContent = magicVisible ? 'Нажмите на эмоцию ближе 50 м, чтобы обратить её.' : 'Считайте эмоции рядом, затем нажмите на эмоцию, чтобы обратить её.';
       }
       function startShift() {
-        if (shift) return;
+        if (busy()) return;
         if (!playerMarker) { toast('Сначала определите местоположение или включите тестовую позицию.'); return; }
         if (!dayLayers) { toast('Карта ещё загружается. Попробуйте через пару секунд.'); loadVoyager(); return; }
         const to = magicMix ? 0 : 1, el = playerMarker.getElement(), start = Date.now();
@@ -1371,7 +1274,7 @@
         shift = { to };
         magicVisible = false;          // действия доступны только после перехода
         closeOrb(); closeObject();
-        $('magicBtn').disabled = true;
+        updateButtons();
         el.dataset.icon = to ? '👁' : '☀';
         el.style.setProperty('--p', 0);
         el.classList.add('shift');
@@ -1393,6 +1296,7 @@
       }
       function resetShift() {
         magicVisible = false; magicMix = 0;
+        action = null;
         closeOrb();
         finishShift();
         renderShift();
@@ -1534,9 +1438,10 @@
       $('locateBtn').addEventListener('click', locatePlayer);
       $('demoBtn').addEventListener('click', enableDemoPosition);
       $('magicBtn').addEventListener('click', startShift);
+      $('readBtn').addEventListener('click', readEmotions);
       $('resetBtn').addEventListener('click', () => {
         if (!window.confirm(currentUser ? 'Сбросить весь прогресс аккаунта? Он будет удалён и на сервере.' : 'Сбросить весь тестовый прогресс на этом устройстве?')) return;
-        save = { xp: 0, found: [], items: 0, mana: 0, emo: [] }; emoSet = new Map(); persist(); refreshStars(true);
+        save = normalizeSave({}); closeOrb(); persist(); map.triggerRepaint();
         createObjectMarkers(objectsInitializedAt || DEFAULT_CENTER);
         closeObject(); toast('Тестовый прогресс сброшен.');
       });
@@ -1548,6 +1453,7 @@
       $('closeSheet2').addEventListener('click', closeObject);
       $('backdrop').addEventListener('click', closeObject);
       renderStats();
+      updateButtons();
       renderAccount();
       setStatus('<strong>Загружаем точки…</strong>');
       loadObjects();
