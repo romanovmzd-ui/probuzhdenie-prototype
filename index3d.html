@@ -706,7 +706,7 @@
         map.addSource('reach', { type: 'geojson', data: pendingCircles.reach || EMPTY_FC });
         map.addLayer({ id: 'accuracy-fill', type: 'fill', source: 'accuracy', paint: { 'fill-color': '#67adff', 'fill-opacity': 0.08 } });
         map.addLayer({ id: 'accuracy-line', type: 'line', source: 'accuracy', paint: { 'line-color': '#67adff', 'line-opacity': 0.45, 'line-width': 1 } });
-        map.addLayer({ id: 'reach-line', type: 'line', source: 'reach', paint: { 'line-color': '#b9a4ff', 'line-opacity': 0.7, 'line-width': 1.5, 'line-dasharray': [2, 2] } });
+        map.addLayer({ id: 'reach-line', type: 'line', source: 'reach', paint: { 'line-color': '#a8dcff', 'line-opacity': 0.7, 'line-width': 1.5, 'line-dasharray': [2, 2] } });
         paintMagic();
         if (!magicVisible) applyTheme();
         addCrystalLayer();
@@ -730,13 +730,20 @@
       // ---------- Магическая палитра: перекрашиваем саму карту, а не весь холст ----------
       let classicFilter = false;      // true: старый CSS-фильтр
       const originalPaint = new Map();
+      // Палитры магического зрения. Чтобы сменить тему, поменяйте magicTheme и вызовите paintMagic().
+      const MAGIC_THEMES = {
+        blue:   { land: '#0c1a38', bg: '#08132c', water: '#0d3f7a', building: '#1b3566', outline: '#6fa8ff', road: '#8cc4ff', casing: '#17315c' },
+        violet: { land: '#171238', bg: '#100c2b', water: '#17306e', building: '#34286b', outline: '#8d76e8', road: '#6f58c9', casing: '#241a4d' }
+      };
+      let magicTheme = 'blue';
       function magicColor(layer) {
+        const c = MAGIC_THEMES[magicTheme];
         const name = (layer.id + ' ' + (layer['source-layer'] || '')).toLowerCase();
-        if (layer.type === 'background') return '#100c2b';
-        if (/water/.test(name)) return '#17306e';
-        if (/building/.test(name)) return '#34286b';
-        if (layer.type === 'line') return /case|casing/.test(name) ? '#241a4d' : '#6f58c9';
-        return '#171238';
+        if (layer.type === 'background') return c.bg;
+        if (/water/.test(name)) return c.water;
+        if (/building/.test(name)) return c.building;
+        if (layer.type === 'line') return /case|casing/.test(name) ? c.casing : c.road;
+        return c.land;
       }
       function paintMagic() {
         map.getStyle().layers.forEach((layer) => {
@@ -744,7 +751,7 @@
           const key = layer.type + '-color';
           if (!originalPaint.has(layer.id)) originalPaint.set(layer.id, map.getPaintProperty(layer.id, key));
           map.setPaintProperty(layer.id, key, classicFilter ? originalPaint.get(layer.id) : magicColor(layer));
-          if (layer.type === 'fill' && /building/i.test(layer.id)) map.setPaintProperty(layer.id, 'fill-outline-color', classicFilter ? (layer.paint || {})['fill-outline-color'] : '#8d76e8');
+          if (layer.type === 'fill' && /building/i.test(layer.id)) map.setPaintProperty(layer.id, 'fill-outline-color', classicFilter ? (layer.paint || {})['fill-outline-color'] : MAGIC_THEMES[magicTheme].outline);
         });
       }
 
