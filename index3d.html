@@ -463,13 +463,13 @@
         const shimmer = (low, high, shine) => new T.ShaderMaterial({
           side: T.DoubleSide, transparent: true, depthWrite: false,
           uniforms: { time, low: { value: new T.Color(low) }, high: { value: new T.Color(high) }, shine: { value: new T.Color(shine) } },
-          vertexShader: 'varying vec3 p; varying float face; void main() { p = position; face = abs(normal.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          vertexShader: 'varying vec3 p; varying float face; void main() { p = position; face = abs(normal.y); vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; }',
           fragmentShader: 'uniform float time; uniform vec3 low; uniform vec3 high; uniform vec3 shine; varying vec3 p; varying float face; void main() { vec3 c = mix(low, high, smoothstep(-5.0, 5.0, p.z)); float band = pow(0.5 + 0.5 * sin((p.x + p.z) * 0.7 - time * 2.2), 6.0); c = mix(c, shine, band * 0.75); gl_FragColor = vec4(c * (0.82 + 0.18 * face), 0.72); }'
         });
-        const depthOnly = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide });
+        const depthOnly = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
         const make = (material) => {
           const scene = new T.Scene(), group = new T.Group(), spin = new T.Group();
-          // сначала только глубина, потом цвет: прозрачность ровная, без пятен там, где лопасти накладываются
+          // сначала только глубина, потом цвет: прозрачность ровная, дальние грани не просвечивают
           spin.add(new T.Mesh(vortex, depthOnly), new T.Mesh(vortex, material));
           group.add(spin);
           scene.add(group);
@@ -986,7 +986,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 51';
+      const BUILD = 'сборка 52';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
