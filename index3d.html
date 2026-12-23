@@ -283,6 +283,7 @@
         maxPitch: 70,
         minZoom: 16.5,
         maxZoom: 18.5,
+        maxTileCacheSize: 300,   // держим больше плиток в памяти, чтобы при поворотах не грузить заново
         dragPan: false,          // карту нельзя сдвинуть в сторону
         keyboard: false,
         boxZoom: false,
@@ -1325,35 +1326,61 @@
       if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--panel-h', $('mainPanel').offsetHeight + 'px')).observe($('mainPanel'));
 
       // ---------- Туман вокруг игрока ----------
-      let fogRadius = 900, fogKey = '', fogColor = '';
-      // 12 наложенных колец: каждое чуть плотнее прикрывает карту, край получается мягким
-      function fogData(lat, lon) {
-        const outer = [[lon - 3, lat - 2], [lon + 3, lat - 2], [lon + 3, lat + 2], [lon - 3, lat + 2], [lon - 3, lat - 2]];
-        const features = Array.from({ length: 12 }, (_, i) => {
-          const radius = fogRadius * (1 + 0.6 * i / 11);
-          const hole = Array.from({ length: 73 }, (_, k) => {
-            const a = -2 * Math.PI * (k % 72) / 72;
-            return [lon + radius * Math.cos(a) / (111320 * Math.cos(lat * Math.PI / 180)), lat + radius * Math.sin(a) / 111320];
-          });
-          return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [outer, hole] } };
-        });
-        return { type: 'FeatureCollection', features };
+      // Плавный туман: один большой квадрат на земле, прозрачность считает шейдер по расстоянию от игрока
+      let fogRadius = 900, fogRGB = [8, 19, 44], fogCenter = null;
+      function addFogLayer() {
+        let program, buffer, aPos, uMatrix, uRadius, uColor;
+        map.addLayer({
+          id: 'fog', type: 'custom', renderingMode: '2d',
+          onAdd(m, gl) {
+            const shader = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return sh; };
+            program = gl.createProgram();
+            gl.attachShader(program, shader(gl.VERTEX_SHADER, 'attribute vec2 p; uniform mat4 m; varying highp vec2 v; void main() { v = p; gl_Position = m * vec4(p, 0.0, 1.0); }'));
+            gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `precision highp float; varying highp vec2 v; uniform float r; uniform vec3 c;
+              void main() {
+                float a = smoothstep(r * 0.7, r * 2.0, length(v));
+                a += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 128.0 * step(0.001, a);   // лёгкий шум против полос
+                a = clamp(a, 0.0, 1.0);
+                gl_FragColor = vec4(c * a, a);
+              }`));
+            gl.linkProgram(program);
+            aPos = gl.getAttribLocation(program, 'p');
+            uMatrix = gl.getUniformLocation(program, 'm'); uRadius = gl.getUniformLocation(program, 'r'); uColor = gl.getUniformLocation(program, 'c');
+            buffer = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            const E = 30000;
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-E, -E, E, -E, -E, E, E, E]), gl.STATIC_DRAW);
+          },
+          render(gl, matrix) {
+            if (!fogCenter) return;
+            const at = maplibregl.MercatorCoordinate.fromLngLat([fogCenter.lon, fogCenter.lat], 0), k = at.meterInMercatorCoordinateUnits();
+            const out = new Float32Array(16);
+            for (let n = 0; n < 4; n++) {   // matrix * сдвиг к игроку * масштаб в метрах
+              out[n] = matrix[n] * k; out[4 + n] = matrix[4 + n] * -k; out[8 + n] = matrix[8 + n] * k;
+              out[12 + n] = matrix[n] * at.x + matrix[4 + n] * at.y + matrix[12 + n];
+            }
+            gl.useProgram(program);
+            gl.uniformMatrix4fv(uMatrix, false, out);
+            gl.uniform1f(uRadius, fogRadius);
+            gl.uniform3f(uColor, fogRGB[0] / 255, fogRGB[1] / 255, fogRGB[2] / 255);
+            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+            gl.enableVertexAttribArray(aPos);
+            gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+            gl.disable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST); gl.disable(gl.CULL_FACE);
+            gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          }
+        }, map.getLayer('crystal') ? 'crystal' : undefined);
       }
       function updateFog() {
         if (!styleLoaded) return;
         const here = playerPosition || { lat: map.getCenter().lat, lon: map.getCenter().lng };
-        if (!map.getSource('fog')) {
-          map.addSource('fog', { type: 'geojson', data: EMPTY_FC });
-          map.addLayer({ id: 'fog', type: 'fill', source: 'fog', paint: { 'fill-color': '#0b1022', 'fill-opacity': 0.23, 'fill-antialias': false } }, map.getLayer('crystal') ? 'crystal' : undefined);
-          fogKey = fogColor = '';
-        }
+        if (!map.getLayer('fog')) addFogLayer();
         // радиус: магическое зрение 200 м, обычная карта от 600 м ночью до 900 м днём
         fogRadius = magicVisible ? 200 : Math.round((600 + 300 * daylight()) / 10) * 10;
-        const key = here.lat.toFixed(5) + ' ' + here.lon.toFixed(5) + ' ' + fogRadius;
-        if (key !== fogKey) { fogKey = key; map.getSource('fog').setData(fogData(here.lat, here.lon)); }
         // на обычной карте днём дымка светлая, ночью тёмная; в магическом режиме всегда тёмная
         const level = magicVisible ? 0 : daylight();
-        let mix = [[11, 226], [16, 232], [34, 238]].map(([night, day]) => night + (day - night) * level);
+        let mix = [[8, 226], [19, 232], [44, 238]].map(([night, day]) => night + (day - night) * level);
         // рассвет и закат: тёплый оттенок, пока солнце у горизонта
         if (!magicVisible) {
           const sun = sunHeight(gameNow(), here.lat, here.lon);
@@ -1362,8 +1389,9 @@
           const tint = rising ? [240, 168, 186] : [236, 128, 72];   // утро розовое, вечер оранжевый
           mix = mix.map((v, i) => v + (tint[i] - v) * warmth * 0.85);
         }
-        const color = 'rgb(' + mix.map(Math.round).join(',') + ')';
-        if (color !== fogColor) { fogColor = color; map.setPaintProperty('fog', 'fill-color', color); }
+        const changed = !fogCenter || fogCenter.lat !== here.lat || fogCenter.lon !== here.lon || mix.join() !== fogRGB.join();
+        fogCenter = { lat: here.lat, lon: here.lon }; fogRGB = mix;
+        if (changed) { map.getContainer().style.background = 'rgb(' + mix.map(Math.round).join(',') + ')'; map.triggerRepaint(); }
       }
       window.setInterval(updateFog, 300);
 
