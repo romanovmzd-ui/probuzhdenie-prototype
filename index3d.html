@@ -444,41 +444,51 @@
 
       // ---------- 3D-смайлики ----------
       let faces = null;
+      // Смайлики-монетки: плоский диск с ободком, лицо нарисовано плоскими фигурами, без освещения
       function makeFaces(T) {
-        const mat = (color, glow) => new T.MeshPhongMaterial({ color, emissive: glow || 0x000000, side: T.DoubleSide });
-        const flat = (color, opacity) => new T.MeshBasicMaterial({ color, side: T.DoubleSide, transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending });
-        const ink = mat(0x14161f);
-        const make = (state, skin, glow) => {
+        const flat = (color, extra) => new T.MeshBasicMaterial({ color, side: T.DoubleSide, ...extra });
+        const ink = flat(0x14161f);
+        const stand = (geometry) => geometry.rotateX(Math.PI / 2);   // из горизонтали в «лицом к игроку»
+        // мягкое свечение обычным смешиванием, чтобы оно было видно и на светлой карте
+        const glowMaterial = (rgb) => {
+          const c = document.createElement('canvas');
+          c.width = c.height = 128;
+          const g = c.getContext('2d'), grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+          [[0, 1], [0.55, 0.85], [0.75, 0.4], [1, 0]].forEach(([at, a]) => grad.addColorStop(at, `rgba(${rgb},${a})`));
+          g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+          return flat(0xffffff, { map: new T.CanvasTexture(c), transparent: true, depthWrite: false });
+        };
+        const flameShape = (size) => {
+          const f = new T.Shape();
+          f.moveTo(0, 0);
+          f.bezierCurveTo(2.4 * size, 0, 2 * size, 2.6 * size, 0, 5 * size);
+          f.bezierCurveTo(-0.4 * size, 3.2 * size, -2.4 * size, 2.4 * size, 0, 0);
+          return stand(new T.ShapeGeometry(f, 16));
+        };
+        const make = (state, skin, rim) => {
           const scene = new T.Scene(), group = new T.Group(), extra = [];
           const add = (geometry, material, x, y, z) => { const m = new T.Mesh(geometry, material); m.position.set(x, y, z); group.add(m); return m; };
-          add(new T.SphereGeometry(4.5, 32, 24), mat(skin, glow), 0, 0, 0);
-          [-1.5, 1.5].forEach((x) => add(new T.SphereGeometry(0.6, 12, 10), ink, x, -4.15, 1.1));
-          if (state === 'neutral') add(new T.BoxGeometry(3, 0.4, 0.5), ink, 0, -4.25, -1.4);
+          const face = flat(skin);
+          add(new T.CylinderGeometry(4.5, 4.5, 1.2, 40), [flat(rim), face, face], 0, 0, 0);
+          [-1.5, 1.5].forEach((x) => add(stand(new T.CircleGeometry(0.6, 16)), ink, x, -0.75, 1.1));
+          if (state === 'neutral') add(stand(new T.PlaneGeometry(3, 0.55)), ink, 0, -0.75, -1.5);
           else {
-            const arc = Math.PI * 0.7, shape = new T.TorusGeometry(2, 0.3, 8, 24, arc);
-            shape.rotateZ((state === 'light' ? -Math.PI / 2 : Math.PI / 2) - arc / 2);
-            add(shape, ink, 0, -4.2, state === 'light' ? 0 : -3).rotation.x = Math.PI / 2;
-            const halo = state === 'light' ? 0x3aa0ff : 0xff2a2a;
-            add(new T.SphereGeometry(5.6, 24, 16), flat(halo, 0.16), 0, 0, 0);
-            add(new T.SphereGeometry(6.8, 24, 16), flat(halo, 0.08), 0, 0, 0);
+            const arc = Math.PI * 0.7, from = (state === 'light' ? -Math.PI / 2 : Math.PI / 2) - arc / 2;
+            add(stand(new T.RingGeometry(1.7, 2.3, 24, 1, from, arc)), ink, 0, -0.75, state === 'light' ? 0 : -3);
+            add(stand(new T.PlaneGeometry(17, 17)), glowMaterial(state === 'light' ? '30,144,255' : '255,35,20'), 0, 0.8, 0);
           }
           if (state === 'light') {
-            for (let i = 0; i < 6; i++) extra.push(add(new T.OctahedronGeometry(0.55), flat(0xcfeeff, 0.95), 0, 0, 0));
+            const spark = flat(0x1e90ff);
+            for (let i = 0; i < 6; i++) extra.push(add(new T.OctahedronGeometry(0.6), spark, 0, 0, 0));
           }
           if (state === 'dark') {
-            [[-1.6, 1], [1.6, -1]].forEach(([x, dir]) => { add(new T.BoxGeometry(2.1, 0.4, 0.5), ink, x, -4, 2.3).rotation.y = 0.45 * dir; });
-            [[-1.7, 0xff5a1f, 1.1], [0, 0xff8a1f, 1.5], [1.7, 0xff5a1f, 1.1], [0, 0xffd23f, 0.8]].forEach(([x, color, size]) => {
-              const cone = new T.ConeGeometry(1.2 * size, 3.6 * size, 10);
-              cone.rotateX(Math.PI / 2);
-              extra.push(add(cone, flat(color, 0.85), x, 0, 4.2 + 1.3 * size));
-            });
+            [[-1.6, 1], [1.6, -1]].forEach(([x, dir]) => { add(stand(new T.PlaneGeometry(2.1, 0.5)), ink, x, -0.75, 2.3).rotation.y = 0.45 * dir; });
+            extra.push(add(flameShape(1), flat(0xff3b12), 0, 0, 4.7), add(flameShape(0.55), flat(0xffb020), 0, -0.2, 5));
           }
-          const sun = new T.DirectionalLight(0xffffff, 0.65);
-          sun.position.set(-1, -2, 2);
-          scene.add(group, sun, new T.AmbientLight(0xffffff, 0.55));
+          scene.add(group);
           return { scene, group, extra };
         };
-        return { neutral: make('neutral', 0xf2f4f8), light: make('light', 0x59b8ff, 0x0b3a73), dark: make('dark', 0xe23b3b, 0x4a0808) };
+        return { neutral: make('neutral', 0xf4f5f8, 0x9aa3b5), light: make('light', 0x6cc4ff, 0x1668c4), dark: make('dark', 0xe23b3b, 0x8c1414) };
       }
       function drawEmotions(T, renderer, camera, matrix) {
         emoScreen.clear();
@@ -492,13 +502,17 @@
           const size = 1 + 0.35 * (e.w - 10) / 90, z = 9 + Math.sin(t * 2 + n) * 0.8;
           f.group.position.z = z;
           f.group.scale.setScalar(size);
-          f.group.rotation.set(-(90 - map.getPitch()) * rad, 0, -map.getBearing() * rad, 'ZYX');   // лицом к камере
+          f.group.rotation.set(-(90 - map.getPitch()) * rad, 0, -map.getBearing() * rad + 0.3, 'ZYX');   // к камере, чуть боком: виден ободок
           if (e.state === 'light') f.extra.forEach((spark, i) => {
             const a = t * 1.7 + i * Math.PI / 3;
             spark.position.set(Math.cos(a) * 6.8, Math.sin(a) * 6.8, Math.sin(t * 3 + i * 2) * 4);
             spark.scale.setScalar(0.6 + 0.5 * Math.abs(Math.sin(t * 5 + i)));
           });
-          if (e.state === 'dark') f.extra.forEach((flame, i) => flame.scale.set(1, 1, 0.8 + 0.3 * Math.abs(Math.sin(t * 9 + i * 1.7))));
+          if (e.state === 'dark') {   // огонёк стоит на месте, меняется только цвет
+            const glow = 0.5 + 0.3 * Math.sin(t * 7 + n) + 0.2 * Math.sin(t * 13 + n * 2);
+            f.extra[0].material.color.setRGB(1, 0.08 + 0.38 * glow, 0.03);
+            f.extra[1].material.color.setRGB(1, 0.5 + 0.38 * (1 - glow), 0.1);
+          }
           renderer.render(f.scene, camera);
           const v = new T.Vector4(0, 0, z, 1).applyMatrix4(camera.projectionMatrix);
           if (v.w > 0) emoScreen.set(e.id, { x: (v.x / v.w + 1) / 2 * canvas.clientWidth, y: (1 - v.y / v.w) / 2 * canvas.clientHeight });
@@ -989,7 +1003,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 46';
+      const BUILD = 'сборка 47';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
