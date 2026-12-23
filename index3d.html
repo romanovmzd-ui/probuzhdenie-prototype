@@ -525,33 +525,35 @@
               c = mix(c, mix(shine, shine2, m), band * 0.75);
               float front = (1.0 - smoothstep(0.0, 0.9, abs(r - edge))) * step(0.001, turn) * (1.0 - smoothstep(0.85, 1.0, turn));
               c = mix(c, vec3(1.0), front * 0.7);                                   // светлая кромка на границе
-              float limit = mix(6.2, 0.6, melt), dist = length(p.xz) + 0.3 * sin(atan(p.z, p.x) * 9.0 - time * 7.0) * melt;
-              if (dist > limit) discard;                                            // тает от кончиков к центру
-              float hotEdge = smoothstep(limit - 0.9, limit, dist) * step(0.001, melt);
-              c = mix(c, vec3(1.0), hotEdge * 0.75);
-              gl_FragColor = vec4(c * (0.82 + 0.18 * face), 0.72 * fade);
+              float grey = dot(c, vec3(0.299, 0.587, 0.114));
+              c = mix(c, vec3(grey * 0.5 + 0.45), melt);                           // при сборе заливка теряет цвет
+              gl_FragColor = vec4(c * (0.82 + 0.18 * face), mix(0.72, 0.18, melt) * fade);
             }`
         });
-        const make = () => {
+        const depthOnly = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
+        // контуры лопастей: проявляются во время сбора и остаются насыщенными, пока заливка бледнеет
+        const outlines = [0, 1, 2].map((n) => [-0.82, 0.82].map((side) => {
+          const flat = blade(n * Math.PI * 2 / 3).getPoints().map((v) => new T.Vector3(v.x, v.y, side));
+          const points = flat.filter((v, i) => v.distanceTo(flat[(i + 1) % flat.length]) > 0.05);
+          return new T.TubeGeometry(new T.CatmullRomCurve3(points, true, 'centripetal'), 180, 0.22, 5, true).rotateX(Math.PI / 2);
+        }));
+        const EDGE = { neutral: 0xffb300, light: 0x1496ff, dark: 0xff2a00 };
+        const make = (state) => {
           const scene = new T.Scene(), group = new T.Group(), spin = new T.Group(), material = shimmer();
-          const depthOnly = new T.ShaderMaterial({
-            colorWrite: false, side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2,
-            uniforms: { time, melt: material.uniforms.melt },
-            vertexShader: material.vertexShader,
-            fragmentShader: 'uniform float time; uniform float melt; varying vec3 p; void main() { if (length(p.xz) + 0.3 * sin(atan(p.z, p.x) * 9.0 - time * 7.0) * melt > mix(6.2, 0.6, melt)) discard; gl_FragColor = vec4(1.0); }'
-          });
           // сначала только глубина, потом цвет: прозрачность ровная, дальние грани не просвечивают
-          const parts = blades.map((geometry) => {
+          const edge = new T.MeshBasicMaterial({ color: EDGE[state], transparent: true, opacity: 0, depthWrite: false });
+          const parts = blades.map((geometry, n) => {
             const part = new T.Group();
             part.add(new T.Mesh(geometry, depthOnly), new T.Mesh(geometry, material));
+            outlines[n].forEach((line) => part.add(new T.Mesh(line, edge)));
             spin.add(part);
             return part;
           });
           group.add(spin);
           scene.add(group);
-          return { scene, group, spin, parts, material };
+          return { scene, group, spin, parts, material, edge };
         };
-        return { time, COLORS, neutral: make(), light: make(), dark: make() };
+        return { time, COLORS, neutral: make('neutral'), light: make('light'), dark: make('dark') };
       }
       // ---------- Эффекты: волны считывания, поток частиц, искры ----------
       let reading = null;      // идёт считывание эмоций
@@ -784,17 +786,18 @@
             side = turning.side;
             if (failed >= 1) turning = null;
           }
-          // сбор: доля таяния 0..1; при срыве вихрь плавно восстанавливается
+          // сбор: доля 0..1; при срыве размер и цвет плавно возвращаются
           let melt = 0, pull = 0;
           if (collecting && collecting.id === e.id) {
             const failed = collecting.failed ? (Date.now() - collecting.failed) / 1000 : 0;
             const done = Math.min(1, ((collecting.failed || Date.now()) - collecting.start) / ACTION_MS);
             pull = done * Math.max(0, 1 - failed);
-            melt = Math.pow(pull, 1.4);
+            melt = Math.min(1, pull * 1.25);
             if (failed >= 1) collecting = null;
           }
           const u = f.material.uniforms;
           u.melt.value = melt;
+          f.edge.opacity = Math.min(1, pull * 5);
           ['low', 'high', 'shine'].forEach((name, i) => { u[name].value.set(faces.COLORS[e.state][i]); u[name + '2'].value.set(faces.COLORS[side][i]); });
           u.turn.value = turn;
           u.fade.value = Math.min(1, born * 2.5);
@@ -805,15 +808,11 @@
           });
           const size = (1.25 + 0.35 * (e.w - 10) / 90) * (0.35 + 0.65 * ease) * (1 + 0.15 * Math.sin(Math.PI * turn));
           const z = 1.5 + (7.5 + Math.sin(t * 2 + n) * 0.8) * ease;
-          // вытягивается и чуть смещается в сторону игрока
-          const east = playerPosition ? (playerPosition.lon - e.lon) * Math.cos(e.lat * rad) : 0, north = playerPosition ? playerPosition.lat - e.lat : 0;
-          const heading = melt ? Math.atan2(north, east) : 0, shiftM = 3 * pull * pull, shrink = 1 - 0.2 * pull;
-          f.group.position.set(Math.cos(heading) * shiftM, Math.sin(heading) * shiftM, z);
-          f.group.rotation.z = heading;
-          f.group.scale.set(size * shrink * (1 + 0.5 * pull * pull), size * shrink, size * shrink);
+          f.group.position.z = z;
+          f.group.scale.setScalar(size * (1 - 0.7 * pull));   // равномерно уменьшается, форма не меняется
           faces.time.value = t;
           // фигура стоит вертикально и крутится параллельно земле; при обращении делает полный дополнительный оборот
-          f.spin.rotation.z = t * 0.5 + n + (1 - ease) * 6 + turn * turn * (3 - 2 * turn) * Math.PI * 2 + pull * pull * pull * 30 - heading;
+          f.spin.rotation.z = t * 0.5 + n + (1 - ease) * 6 + turn * turn * (3 - 2 * turn) * Math.PI * 2;
           renderer.render(f.scene, camera);
           drawStream(T, renderer, camera, e, z);
           drawRays(T, renderer, camera, e, z);
@@ -1307,7 +1306,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 58';
+      const BUILD = 'сборка 59';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
