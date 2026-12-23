@@ -444,17 +444,8 @@
 
       // ---------- 3D-эмоции ----------
       let faces = null;
-      // 3D-модели эмоций; звёздочки и молнии собраны из трубок
+      // 3D-модели эмоций
       function makeFaces(T) {
-        const TUBE = 0.5;
-        const flat = (color, extra) => new T.MeshBasicMaterial({ color, side: T.DoubleSide, ...extra });
-        // точки [x, z] в плоскости лица; концы и углы скругляем шариками
-        const line = (parent, material, pts, closed, r = TUBE) => {
-          const v = pts.map(([x, z]) => new T.Vector3(x, 0, z)), path = new T.CurvePath();
-          for (let i = 0; i < v.length - (closed ? 0 : 1); i++) path.add(new T.LineCurve3(v[i], v[(i + 1) % v.length]));
-          parent.add(new T.Mesh(new T.TubeGeometry(path, Math.max(24, v.length * 6), r, 8, closed), material));
-          v.forEach((p) => { const cap = new T.Mesh(new T.SphereGeometry(r, 8, 6), material); cap.position.copy(p); parent.add(cap); });
-        };
         // Эмоция: плоский с толщиной вихрь из трёх лопастей
         const blade = (turn) => {
           const outer = [], inner = [];
@@ -470,32 +461,25 @@
         const time = { value: 0 };
         // перелив: градиент снизу вверх и бегущий блик; боковые грани темнее, чтобы читалась толщина
         const shimmer = (low, high, shine) => new T.ShaderMaterial({
-          side: T.DoubleSide,
+          side: T.DoubleSide, transparent: true, depthWrite: false,
           uniforms: { time, low: { value: new T.Color(low) }, high: { value: new T.Color(high) }, shine: { value: new T.Color(shine) } },
           vertexShader: 'varying vec3 p; varying float face; void main() { p = position; face = abs(normal.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-          fragmentShader: 'uniform float time; uniform vec3 low; uniform vec3 high; uniform vec3 shine; varying vec3 p; varying float face; void main() { vec3 c = mix(low, high, smoothstep(-5.0, 5.0, p.z)); float band = pow(0.5 + 0.5 * sin((p.x + p.z) * 0.7 - time * 2.2), 6.0); c = mix(c, shine, band * 0.75); gl_FragColor = vec4(c * (0.6 + 0.4 * face), 1.0); }'
+          fragmentShader: 'uniform float time; uniform vec3 low; uniform vec3 high; uniform vec3 shine; varying vec3 p; varying float face; void main() { vec3 c = mix(low, high, smoothstep(-5.0, 5.0, p.z)); float band = pow(0.5 + 0.5 * sin((p.x + p.z) * 0.7 - time * 2.2), 6.0); c = mix(c, shine, band * 0.75); gl_FragColor = vec4(c * (0.82 + 0.18 * face), 0.72); }'
         });
-        const make = (state, material) => {
-          const scene = new T.Scene(), group = new T.Group(), spin = new T.Group(), extra = [];
+        const depthOnly = new T.MeshBasicMaterial({ colorWrite: false, side: T.DoubleSide });
+        const make = (material) => {
+          const scene = new T.Scene(), group = new T.Group(), spin = new T.Group();
+          // сначала только глубина, потом цвет: прозрачность ровная, без пятен там, где лопасти накладываются
+          spin.add(new T.Mesh(vortex, depthOnly), new T.Mesh(vortex, material));
           group.add(spin);
-          spin.add(new T.Mesh(vortex, material));
-          if (state === 'light') {
-            const star = [[0, 1.5], [0.4, 0.4], [1.5, 0], [0.4, -0.4], [0, -1.5], [-0.4, -0.4], [-1.5, 0], [-0.4, 0.4]];
-            for (let i = 0; i < 4; i++) { const g = new T.Group(); line(g, material, star, true, 0.22); group.add(g); extra.push(g); }
-          }
-          if (state === 'dark') {
-            const bolt = [[0.3, 1.9], [-0.9, -0.2], [-0.1, -0.2], [-0.5, -1.9], [0.9, 0.4], [0.1, 0.4], [0.9, 1.9]];
-            const boltColor = flat(0xc81414);
-            for (let i = 0; i < 4; i++) { const g = new T.Group(); line(g, boltColor, bolt, true, 0.22); g.userData.material = boltColor; group.add(g); extra.push(g); }
-          }
           scene.add(group);
-          return { scene, group, spin, extra };
+          return { scene, group, spin };
         };
         return {
           time,
-          neutral: make('neutral', shimmer(0x7a5600, 0xc4960f, 0xffe58a)),
-          light: make('light', shimmer(0x0b55d9, 0x1fc4f5, 0xd5f7ff)),
-          dark: make('dark', shimmer(0x6b0b05, 0xc4440c, 0xff9a45))
+          neutral: make(shimmer(0xb98500, 0xf2c532, 0xfff3b8)),
+          light: make(shimmer(0x2a86ff, 0x55dcff, 0xe8fcff)),
+          dark: make(shimmer(0xb01c0c, 0xf06a1c, 0xffbc70))
         };
       }
       function drawEmotions(T, renderer, camera, matrix) {
@@ -512,19 +496,6 @@
           f.group.scale.setScalar(size);
           faces.time.value = t;
           f.spin.rotation.z = t * 0.5 + n;   // фигура стоит вертикально и медленно крутится параллельно земле, за камерой не следит
-          if (e.state === 'light') f.extra.forEach((star, i) => {
-            const a = t * 0.9 + i * Math.PI / 2;
-            star.position.set(Math.cos(a) * 7.2, Math.sin(a) * 7.2, (i % 2 ? -3.4 : 3.6) + Math.sin(t * 2 + i));
-            star.scale.setScalar(0.75 + 0.3 * Math.abs(Math.sin(t * 3 + i)));
-            star.rotation.z = -map.getBearing() * rad;
-          });
-          if (e.state === 'dark') f.extra.forEach((bolt, i) => {
-            const a = t * 0.9 + i * Math.PI / 2, flash = Math.pow(Math.abs(Math.sin(t * 4 + i * 1.9)), 6);
-            bolt.position.set(Math.cos(a) * 7.2, Math.sin(a) * 7.2, (i % 2 ? -3.4 : 3.6) + Math.sin(t * 2 + i));
-            bolt.rotation.z = -map.getBearing() * rad;
-            bolt.scale.setScalar(0.8 + 0.45 * flash);   // вспышка
-            bolt.userData.material.color.setRGB(0.8 + 0.2 * Math.abs(Math.sin(t * 6)), 0.08 + 0.3 * Math.abs(Math.sin(t * 6)), 0.06);
-          });
           renderer.render(f.scene, camera);
           const v = new T.Vector4(0, 0, z, 1).applyMatrix4(camera.projectionMatrix);
           if (v.w > 0) emoScreen.set(e.id, { x: (v.x / v.w + 1) / 2 * canvas.clientWidth, y: (1 - v.y / v.w) / 2 * canvas.clientHeight });
@@ -1015,7 +986,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 50';
+      const BUILD = 'сборка 51';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
