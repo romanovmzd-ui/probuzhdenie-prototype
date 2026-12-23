@@ -442,9 +442,9 @@
         updateOrbCard();
       }, 1000);
 
-      // ---------- 3D-смайлики ----------
+      // ---------- 3D-эмоции ----------
       let faces = null;
-      // Объёмные «векторные» смайлики: всё лицо собрано из линий с толщиной (трубок)
+      // 3D-модели эмоций; звёздочки и молнии собраны из трубок
       function makeFaces(T) {
         const TUBE = 0.5;
         const flat = (color, extra) => new T.MeshBasicMaterial({ color, side: T.DoubleSide, ...extra });
@@ -455,33 +455,30 @@
           parent.add(new T.Mesh(new T.TubeGeometry(path, Math.max(24, v.length * 6), r, 8, closed), material));
           v.forEach((p) => { const cap = new T.Mesh(new T.SphereGeometry(r, 8, 6), material); cap.position.copy(p); parent.add(cap); });
         };
-        const arc = (cx, cz, rx, rz, from, to, n = 16) => Array.from({ length: n + 1 }, (_, i) => {
-          const a = (from + (to - from) * i / n) * Math.PI / 180;
-          return [cx + rx * Math.cos(a), cz + rz * Math.sin(a)];
-        });
-        // переход цвета по экрану: справа голубой, слева красный (не крутится вместе со смайликом)
-        const gradient = new T.ShaderMaterial({
+        // Эмоция: плоский с толщиной вихрь из трёх лопастей
+        const blade = (turn) => {
+          const outer = [], inner = [];
+          for (let i = 0; i <= 28; i++) {
+            const k = i / 28, a = turn + k * 2.7, r = 0.5 + 4.4 * k, h = 1.25 * Math.pow(1 - k, 0.6) + 0.04;
+            outer.push(new T.Vector2((r + h) * Math.cos(a), (r + h) * Math.sin(a)));
+            inner.push(new T.Vector2(Math.max(0, r - h) * Math.cos(a), Math.max(0, r - h) * Math.sin(a)));
+          }
+          return new T.Shape(outer.concat(inner.reverse()));
+        };
+        const vortex = new T.ExtrudeGeometry([0, 1, 2].map((n) => blade(n * Math.PI * 2 / 3)), { depth: 1.1, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.2, bevelSegments: 2 });
+        vortex.translate(0, 0, -0.55).rotateX(Math.PI / 2);
+        const time = { value: 0 };
+        // перелив: градиент снизу вверх и бегущий блик; боковые грани темнее, чтобы читалась толщина
+        const shimmer = (low, high, shine) => new T.ShaderMaterial({
           side: T.DoubleSide,
-          uniforms: { right: { value: new T.Vector3(1, 0, 0) }, center: { value: new T.Vector3() }, radius: { value: 6 } },
-          vertexShader: 'uniform vec3 right; uniform vec3 center; uniform float radius; varying float g; void main() { g = dot((modelMatrix * vec4(position, 1.0)).xyz - center, right) / radius; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-          fragmentShader: 'varying float g; void main() { gl_FragColor = vec4(mix(vec3(0.92, 0.16, 0.18), vec3(0.12, 0.62, 1.0), smoothstep(-0.8, 0.8, g)), 1.0); }'
+          uniforms: { time, low: { value: new T.Color(low) }, high: { value: new T.Color(high) }, shine: { value: new T.Color(shine) } },
+          vertexShader: 'varying vec3 p; varying float face; void main() { p = position; face = abs(normal.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: 'uniform float time; uniform vec3 low; uniform vec3 high; uniform vec3 shine; varying vec3 p; varying float face; void main() { vec3 c = mix(low, high, smoothstep(-5.0, 5.0, p.z)); float band = pow(0.5 + 0.5 * sin((p.x + p.z) * 0.7 - time * 2.2), 6.0); c = mix(c, shine, band * 0.75); gl_FragColor = vec4(c * (0.6 + 0.4 * face), 1.0); }'
         });
         const make = (state, material) => {
           const scene = new T.Scene(), group = new T.Group(), spin = new T.Group(), extra = [];
           group.add(spin);
-          line(spin, material, arc(0, 0, 4.5, 4.5, 0, 352.5, 47), true);
-          if (state === 'light') {
-            [-1.6, 1.6].forEach((x) => line(spin, material, arc(x, 0.8, 0.75, 0.9, 0, 180), false, 0.4));
-            line(spin, material, arc(0, -0.5, 2.7, 2.3, 180, 360), true, 0.4);        // открытая улыбка
-          } else {
-            [-1.6, 1.6].forEach((x) => line(spin, material, arc(x, 1, 0.35, 0.35, 0, 315, 8), true, 0.35));
-            if (state === 'neutral') line(spin, material, [[-1.8, -1.6], [1.8, -1.6]], false, 0.4);
-            else {
-              line(spin, material, arc(0, -3, 2.2, 1.8, 30, 150), false, 0.4);
-              line(spin, material, [[-2.6, 2.6], [-0.8, 1.9]], false, 0.4);
-              line(spin, material, [[2.6, 2.6], [0.8, 1.9]], false, 0.4);
-            }
-          }
+          spin.add(new T.Mesh(vortex, material));
           if (state === 'light') {
             const star = [[0, 1.5], [0.4, 0.4], [1.5, 0], [0.4, -0.4], [0, -1.5], [-0.4, -0.4], [-1.5, 0], [-0.4, 0.4]];
             for (let i = 0; i < 4; i++) { const g = new T.Group(); line(g, material, star, true, 0.22); group.add(g); extra.push(g); }
@@ -494,7 +491,12 @@
           scene.add(group);
           return { scene, group, spin, extra };
         };
-        return { gradient, neutral: make('neutral', gradient), light: make('light', flat(0x1583e8)), dark: make('dark', flat(0xc81414)) };
+        return {
+          time,
+          neutral: make('neutral', shimmer(0x7a5600, 0xc4960f, 0xffe58a)),
+          light: make('light', shimmer(0x0b55d9, 0x1fc4f5, 0xd5f7ff)),
+          dark: make('dark', shimmer(0x6b0b05, 0xc4440c, 0xff9a45))
+        };
       }
       function drawEmotions(T, renderer, camera, matrix) {
         emoScreen.clear();
@@ -508,13 +510,8 @@
           const size = 1.25 + 0.35 * (e.w - 10) / 90, z = 9 + Math.sin(t * 2 + n) * 0.8;
           f.group.position.z = z;
           f.group.scale.setScalar(size);
-          f.spin.rotation.z = t * 0.6 + n;   // смайлик стоит вертикально и медленно крутится параллельно земле, за камерой не следит
-          if (e.state === 'neutral') {
-            const u = faces.gradient.uniforms, b = map.getBearing() * rad;
-            u.right.value.set(Math.cos(b), -Math.sin(b), 0);
-            u.center.value.set(0, 0, z);
-            u.radius.value = 4.5 * size;
-          }
+          faces.time.value = t;
+          f.spin.rotation.z = t * 0.5 + n;   // фигура стоит вертикально и медленно крутится параллельно земле, за камерой не следит
           if (e.state === 'light') f.extra.forEach((star, i) => {
             const a = t * 0.9 + i * Math.PI / 2;
             star.position.set(Math.cos(a) * 7.2, Math.sin(a) * 7.2, (i % 2 ? -3.4 : 3.6) + Math.sin(t * 2 + i));
@@ -1018,7 +1015,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 49';
+      const BUILD = 'сборка 50';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
