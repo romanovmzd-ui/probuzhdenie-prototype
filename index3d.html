@@ -259,6 +259,8 @@
       const INTERACTION_RADIUS = 60;
       const COLLECT_RADIUS = 50;     // радиус сбора эмоций, м
       const MANA_MAX = 100;          // максимальная мана
+      const READ_WALK_M = 200;       // на сколько отойти от прошлого считывания, чтобы эмоции появились снова (для теста)
+      const WALK_ACCURACY_M = 50;    // при GPS хуже этого выход за радиус не засчитываем
       const SUPABASE_URL = 'https://iwvetkitaowpyprxoxxe.supabase.co';
       const SUPABASE_KEY = 'sb_publishable_v_5AJDauG8FLnKj9IuGlKw_GCxBlrub';
       const CARTO_KEY = 'cb1_5sxg_1_84ab0cb48b6b6c890d7ca3cc';
@@ -405,10 +407,14 @@
         if (busy() || magicVisible) return;
         if (!playerPosition) { toast('Сначала определите местоположение или включите тестовую позицию.'); return; }
         const from = { ...playerPosition };   // эмоция появится возле места, где начат каст
+        checkWalk();
+        const empty = !!(save.lastRead && !save.lastRead.left);   // ещё не гуляли: каст пройдёт впустую
         reading = { start: Date.now() };
         map.triggerRepaint();
         runAction('👂', () => {
           reading = null;
+          if (empty) { map.triggerRepaint(); toast('Эмоции не обнаружены, стоит прогуляться…'); return; }
+          save.lastRead = { lat: from.lat, lon: from.lon, left: false };
           const a = Math.random() * 2 * Math.PI, d = 8 + Math.sqrt(Math.random()) * (COLLECT_RADIUS - 10);
           const w = orbWeight(Math.random());
           save.emotions.push({ id: 'e' + Date.now(), lat: from.lat + d * Math.cos(a) / 111320, lon: from.lon + d * Math.sin(a) / (111320 * Math.cos(from.lat * Math.PI / 180)), w, state: 'neutral', born: Date.now(), until: Date.now() + LIFE_NEUTRAL });
@@ -418,6 +424,12 @@
           map.triggerRepaint();
           toast(`Считана эмоция · ${w}`);
         });
+      }
+      // один раз вышел за радиус — считывание открыто, даже если вернуться
+      function checkWalk() {
+        const last = save.lastRead;
+        if (!last || last.left || !playerPosition || !(playerPosition.accuracy <= WALK_ACCURACY_M)) return;
+        if (distanceM(playerPosition.lat, playerPosition.lon, last.lat, last.lon) > READ_WALK_M) { last.left = true; persist(); }
       }
       const emoDistance = (e) => playerPosition ? distanceM(playerPosition.lat, playerPosition.lon, e.lat, e.lon) : Infinity;
       function collectOrb() {
@@ -584,14 +596,10 @@
               float wave = sin((d * 3.0 - age * 1.2) * 6.2832);
               float crest = pow(abs(wave), 3.0) * (1.0 - smoothstep(0.75, 1.0, d)) * smoothstep(0.03, 0.15, d) * smoothstep(0.0, 0.5, age);
               vec2 shift = normalize(dir + 0.0001) * sign(wave) * crest * 16.0 / size;
-              vec3 glint = vec3(1.0, 0.76, 0.08);
-              float light = pow(max(0.0, wave), 8.0) * 0.55;
-              float rim = (1.0 - smoothstep(0.0, 0.015, abs(d - 0.99))) * 0.8;     // граница радиуса действия
-              vec3 bent = mix(texture2D(screen, gl_FragCoord.xy / size + shift).rgb, glint, light);
+              vec3 bent = texture2D(screen, gl_FragCoord.xy / size + shift).rgb + max(0.0, wave) * crest * 0.1;   // только искажение и еле заметный блик
               vec4 refracted = vec4(bent, smoothstep(0.0, 0.2, crest));
-              vec4 plain = vec4(glint, crest * 0.4);
-              vec4 c = mix(plain, refracted, refract_);
-              gl_FragColor = vec4(mix(c.rgb, glint, rim), max(c.a, rim));
+              vec4 plain = vec4(1.0, 1.0, 1.0, crest * 0.2);                                                      // запасной вид без преломления
+              gl_FragColor = mix(plain, refracted, refract_);
             }`
         });
         const disc = new T.Mesh(new T.RingGeometry(0.5, COLLECT_RADIUS, 96, 48), waveMaterial);
@@ -1117,7 +1125,8 @@
 
       function normalizeSave(parsed) {
         parsed = parsed || {};
-        return { xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0, mana: Math.min(MANA_MAX, Math.max(0, Number(parsed.mana) || 0)), light: Number(parsed.light) || 0, dark: Number(parsed.dark) || 0, emotions: Array.isArray(parsed.emotions) ? parsed.emotions.filter((e) => e && EMO_NAMES[e.state] && e.until > Date.now()) : [] };
+        const last = parsed.lastRead;
+        return { lastRead: last && Number.isFinite(last.lat) && Number.isFinite(last.lon) ? { lat: last.lat, lon: last.lon, left: !!last.left } : null, xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0, mana: Math.min(MANA_MAX, Math.max(0, Number(parsed.mana) || 0)), light: Number(parsed.light) || 0, dark: Number(parsed.dark) || 0, emotions: Array.isArray(parsed.emotions) ? parsed.emotions.filter((e) => e && EMO_NAMES[e.state] && e.until > Date.now()) : [] };
       }
       function loadSave() {
         try { return normalizeSave(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); }
@@ -1182,7 +1191,8 @@
       }
 
       function updatePlayerOnMap(coords, accuracy, pan) {
-        playerPosition = { lat: coords.latitude, lon: coords.longitude };
+        playerPosition = { lat: coords.latitude, lon: coords.longitude, accuracy };
+        checkWalk();
         const lngLat = [coords.longitude, coords.latitude];
         if (!playerMarker) {
           const el = document.createElement('div');
@@ -1306,7 +1316,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 59';
+      const BUILD = 'сборка 60';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
