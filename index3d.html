@@ -395,6 +395,174 @@
       .panel-foot { display: none; }
     }
 
+  
+
+    /* ---------- Главный экран v2: композиция как в концепте ---------- */
+    .topbar {
+      position: absolute; z-index: 520; top: max(8px, env(safe-area-inset-top));
+      left: 12px; right: 12px; display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; pointer-events: none;
+    }
+    .topbar .brand, .topbar .top-actions { pointer-events: auto; }
+    .topbar .brand {
+      min-width: 0; display: flex; align-items: center; gap: 9px; padding: 6px 10px 6px 7px;
+      border: 1px solid rgba(164,145,211,.26); border-radius: 15px;
+      background: linear-gradient(135deg, rgba(12,17,36,.88), rgba(17,19,42,.72));
+      box-shadow: 0 7px 22px rgba(0,0,0,.2), inset 0 1px rgba(255,255,255,.035);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    }
+    .brand-emblem {
+      flex: 0 0 36px; width: 36px; height: 36px; display: grid; place-items: center;
+      border: 1px solid rgba(179,151,232,.62); border-radius: 50%; color: #c5b0f3;
+      font-size: 23px; line-height: 1; text-shadow: 0 0 12px rgba(177,145,235,.45);
+      background: radial-gradient(circle, rgba(117,87,166,.2), rgba(15,18,40,.35));
+    }
+    .brand-title { color: #f0ecff; font-family: Georgia, 'Times New Roman', serif; font-size: 12px; font-weight: 600; letter-spacing: .15em; white-space: nowrap; }
+    .brand-sub { margin-top: 3px; color: #9993b5; font-size: 7px; letter-spacing: .12em; white-space: nowrap; }
+    .top-actions { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+    .top-icon-button { box-sizing: border-box; border: 1px solid rgba(174,151,222,.32); background: rgba(13,17,36,.86); color: #d7ceef; box-shadow: 0 7px 20px rgba(0,0,0,.22); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+    .time-button {
+      display: flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-width: 96px; height: 43px;
+      padding: 4px 11px; border-radius: 13px; font-size: 0;
+    }
+    .time-button::before { content: none; }
+    .time-glyph { color: #b7a4ec; font-size: 21px; line-height: 1; }
+    .time-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+    .time-copy b { color: #f0eaff; font-size: 13px; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+    .time-copy small { color: #9c94b8; font-size: 7px; line-height: 1.1; letter-spacing: .13em; }
+    .account-button { flex: 0 0 43px; width: 43px; height: 43px; font-size: 0; border-radius: 50%; }
+    .account-button::before { content: '♙'; font-size: 21px; line-height: 1; color: #c8b7ee; }
+
+    .map-rail { position: absolute; z-index: 515; left: 13px; right: auto; top: 42%; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: auto; }
+    .map-rail-button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(174,151,222,.38); background: rgba(13,17,36,.84); color: #c8b9ef; box-shadow: 0 7px 20px rgba(0,0,0,.24); }
+    .map-rail-button::before { content: '⌖'; font-size: 24px; text-shadow: 0 0 13px rgba(133,190,255,.5); }
+    .floating-magic {
+      position: absolute; z-index: 525; top: calc(max(8px, env(safe-area-inset-top)) + 57px); right: 13px;
+      display: flex; align-items: center; gap: 9px; min-height: 43px; padding: 0 14px;
+      border: 1px solid rgba(177,145,234,.43); border-radius: 999px;
+      background: linear-gradient(135deg, rgba(43,34,72,.88), rgba(15,18,39,.9));
+      color: #d6c6fb; font-size: 10px; font-weight: 650; letter-spacing: .025em;
+      box-shadow: 0 0 18px rgba(143,102,211,.13), inset 0 1px rgba(255,255,255,.05);
+      backdrop-filter: blur(17px); -webkit-backdrop-filter: blur(17px);
+    }
+    .magic-symbol { color: #c2a8ff; font-size: 20px; line-height: 1; text-shadow: 0 0 12px rgba(171,133,255,.55); }
+    .magic-indicator { width: 6px; height: 6px; border-radius: 50%; background: #82749f; box-shadow: 0 0 0 3px rgba(164,142,201,.09); }
+    .floating-magic.is-active { color: #f0eaff; border-color: rgba(191,157,255,.72); background: linear-gradient(135deg, rgba(81,54,127,.92), rgba(28,23,56,.94)); box-shadow: 0 0 22px rgba(154,111,236,.26), inset 0 1px rgba(255,255,255,.1); }
+    .floating-magic.is-active .magic-indicator { background: #c29cff; box-shadow: 0 0 10px #ba8cff, 0 0 0 4px rgba(186,140,255,.16); }
+    .floating-magic:disabled { opacity: .58; }
+
+    .status { top: calc(max(8px, env(safe-area-inset-top)) + 111px); left: 13px; max-width: min(58vw, 260px); padding: 5px 8px; border: 1px solid rgba(163,148,205,.2); border-radius: 9px; background: rgba(9,13,28,.68); color: #c1bdd3; font-size: 8px; line-height: 1.28; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+    .status strong { color: #c7b1ee; }
+
+    .bottom-panel {
+      position: absolute; z-index: 560; left: 12px; right: 12px; bottom: max(8px, env(safe-area-inset-bottom));
+      box-sizing: border-box; max-width: 680px; margin: 0 auto; padding: 13px 13px 8px;
+      border: 1px solid rgba(173,151,222,.42); border-radius: 22px;
+      background: linear-gradient(145deg, rgba(10,15,34,.91), rgba(18,18,42,.88));
+      box-shadow: 0 15px 40px rgba(0,0,0,.32), inset 0 1px rgba(255,255,255,.055);
+      backdrop-filter: blur(23px) saturate(1.2); -webkit-backdrop-filter: blur(23px) saturate(1.2);
+      overflow: visible;
+    }
+    .bottom-panel::before { content: ''; position: absolute; top: 0; left: 17%; right: 17%; height: 1px; background: linear-gradient(90deg, transparent, rgba(190,166,244,.65), transparent); pointer-events: none; }
+    .panel-handle { position: absolute; top: 1px; left: 50%; transform: translateX(-50%); z-index: 6; display: grid; place-items: center; width: 42px; height: 12px; margin: 0; padding: 0; border: 0; border-radius: 0 0 9px 9px; background: transparent; color: rgba(192,174,230,.65); box-shadow: none; font-size: 13px; line-height: 1; }
+    .panel-handle:active { transform: translateX(-50%); }
+    .hud-stats { display: grid; grid-template-columns: minmax(0,1.08fr) minmax(0,.84fr) minmax(0,1.08fr); align-items: center; min-height: 72px; padding: 2px 3px 4px; }
+    .mana-cluster { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px 7px 4px 1px; }
+    .mana-emblem { flex: 0 0 37px; width: 37px; height: 37px; display: grid; place-items: center; border: 1px solid rgba(112,183,255,.64); border-radius: 50%; color: #9bd1ff; font-size: 23px; background: radial-gradient(circle, rgba(66,137,202,.28), rgba(20,29,55,.38)); box-shadow: inset 0 0 13px rgba(98,172,255,.15), 0 0 15px rgba(85,148,232,.14); }
+    .mana-content { flex: 1; min-width: 0; }
+    .mana-top { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; color: #9f9cb9; font-size: 8px; letter-spacing: .15em; }
+    .mana-top b { color: #f0edff; font-size: 14px; letter-spacing: .01em; font-weight: 650; white-space: nowrap; }
+    .mana-bar { height: 4px; margin-top: 6px; border-radius: 10px; background: rgba(255,255,255,.12); overflow: hidden; }
+    .mana-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #58baff, #9b83e9); box-shadow: 0 0 10px rgba(100,174,255,.8); transition: width .35s ease; }
+    .level-cluster { min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0 4px; border-left: 1px solid rgba(177,155,223,.2); border-right: 1px solid rgba(177,155,223,.2); }
+    .level-seal { width: 51px; height: 51px; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid rgba(171,149,226,.7); border-radius: 50%; background: radial-gradient(circle, rgba(93,73,137,.32), rgba(13,17,37,.62)); box-shadow: 0 0 0 3px rgba(157,127,211,.1), 0 0 14px rgba(141,111,204,.16), inset 0 0 12px rgba(181,150,240,.12); }
+    .level-seal span { color: #a9a0c6; font-size: 6px; letter-spacing: .12em; }
+    .level-seal b { margin-top: 1px; color: #f4efff; font-family: Georgia, serif; font-size: 21px; font-weight: 500; line-height: 1; }
+    .xp-meta { display: flex; align-items: center; gap: 5px; color: #9995b5; font-size: 7px; letter-spacing: .1em; white-space: nowrap; }
+    .xp-meta b { color: #d7d1ed; font-size: 8px; font-weight: 600; letter-spacing: 0; }
+    .found-cluster { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 7px; padding: 4px 1px 4px 7px; text-align: right; }
+    .found-copy { min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+    .found-copy span { color: #9f9ab9; font-size: 8px; letter-spacing: .14em; }
+    .found-copy b { color: #f0edff; font-size: 19px; line-height: 1; font-weight: 650; }
+    .found-copy small { color: #8e89a9; font-size: 7px; }
+    .found-emblem { flex: 0 0 32px; width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid rgba(186,154,215,.46); border-radius: 9px; color: #d0b1ed; font-size: 23px; background: linear-gradient(145deg, rgba(99,68,124,.35), rgba(24,22,47,.65)); transform: rotate(45deg) scale(.8); }
+
+    .scan-button { position: absolute; z-index: 8; top: 77px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 86px; height: 86px; min-width: 86px; padding: 5px; border: 1px solid rgba(153,196,255,.78); border-radius: 50%; background: radial-gradient(circle at 50% 42%, rgba(35,91,143,.96), rgba(17,29,67,.98) 66%, rgba(16,18,44,.99)); color: #f2edff; font-size: 9px; line-height: 1.05; font-weight: 650; letter-spacing: .025em; white-space: normal; box-shadow: 0 0 0 4px rgba(119,159,223,.11), 0 0 0 8px rgba(140,106,210,.08), 0 0 25px rgba(73,153,242,.45), inset 0 0 18px rgba(96,174,255,.22); }
+    .scan-button::before { content: '⌾'; display: block; margin: 0; color: #bfe4ff; font-size: 35px; line-height: .9; font-weight: 400; text-shadow: 0 0 13px rgba(105,190,255,.92); }
+    .scan-button:active { transform: translateX(-50%) scale(.97); }
+    .scan-button:disabled { opacity: .46; filter: saturate(.5); }
+
+    .bottom-nav { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); align-items: end; gap: 2px; min-height: 77px; margin-top: 15px; padding: 0 1px 1px; }
+    .nav-action { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; min-height: 68px; padding: 0 2px 2px; border: 0; border-radius: 12px; background: transparent; color: #d3c9ec; box-shadow: none; font-size: 9px; font-weight: 550; letter-spacing: .01em; }
+    .nav-action:active { transform: translateY(1px); background: rgba(168,139,220,.08); }
+    .nav-symbol { width: 43px; height: 43px; display: grid; place-items: center; border: 1px solid rgba(164,145,210,.46); border-radius: 50%; background: radial-gradient(circle, rgba(81,69,117,.28), rgba(15,19,39,.55)); color: #b9a7e8; font-size: 21px; line-height: 1; text-shadow: 0 0 12px rgba(164,139,223,.35); box-shadow: inset 0 0 10px rgba(173,147,224,.06); }
+    .nav-action:nth-child(2) .nav-symbol { color: #a8c9f4; }
+    .nav-action:nth-child(3) .nav-symbol { color: #c4b1e8; }
+    .nav-action:nth-child(4) .nav-symbol { color: #aaa4c6; font-size: 19px; }
+    .panel-foot { margin-top: 3px; }
+    .hint { margin: 2px 2px 4px; overflow: hidden; color: #8986a4; font-size: 7px; line-height: 1.2; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+    .panel-meta { display: flex; justify-content: center; align-items: center; gap: 7px; min-width: 0; }
+    .footer-note { margin: 0; color: #777692; font-size: 6px; line-height: 1.2; }
+    #guardNote { display: none; }
+    #syncNote { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .attribution { white-space: nowrap; }
+    .attribution a { color: #9991b7; }
+
+    .bottom-panel.collapsed { padding-top: 9px; padding-bottom: 7px; }
+    .bottom-panel.collapsed .hud-stats, .bottom-panel.collapsed .bottom-nav, .bottom-panel.collapsed .panel-foot, .bottom-panel.collapsed .scan-button { display: none; }
+    .bottom-panel.collapsed .panel-handle { position: relative; top: auto; left: auto; transform: none; display: block; width: 100%; height: 20px; }
+    .bottom-panel.collapsed .panel-handle:active { transform: none; }
+
+    .time-panel { top: calc(max(8px, env(safe-area-inset-top)) + 60px); right: 65px; border: 1px solid rgba(177,153,230,.35); border-radius: 17px; background: rgba(13,17,36,.97); box-shadow: 0 15px 38px rgba(0,0,0,.4); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+    .time-head b { color: #e7dcff; }
+    .time-head span { color: #a6a0c1; }
+    .time-panel input { accent-color: #aa8de0; }
+    .maplibregl-ctrl-bottom-right { bottom: calc(var(--panel-h, 220px) + 11px) !important; right: 11px; }
+    #orbCard.orb-card { bottom: calc(var(--panel-h, 220px) + 18px + env(safe-area-inset-bottom,0px)); }
+    .object-sheet { bottom: calc(var(--panel-h, 220px) + 14px + env(safe-area-inset-bottom,0px)); }
+
+    @media (max-width: 390px) {
+      .topbar { left: 8px; right: 8px; gap: 5px; }
+      .topbar .brand { gap: 7px; padding-right: 7px; }
+      .brand-emblem { flex-basis: 31px; width: 31px; height: 31px; font-size: 20px; }
+      .brand-title { font-size: 10px; letter-spacing: .12em; }
+      .brand-sub { font-size: 6px; }
+      .top-actions { gap: 5px; }
+      .time-button { min-width: 83px; padding: 4px 7px; gap: 5px; }
+      .account-button { width: 39px; height: 39px; flex-basis: 39px; }
+      .floating-magic { right: 9px; min-height: 40px; padding: 0 11px; font-size: 9px; }
+      .map-rail { left: 9px; }
+      .bottom-panel { left: 8px; right: 8px; padding-left: 8px; padding-right: 8px; }
+      .hud-stats { grid-template-columns: minmax(0,1.06fr) minmax(0,.82fr) minmax(0,1.02fr); }
+      .mana-cluster { gap: 5px; }
+      .mana-emblem { flex-basis: 31px; width: 31px; height: 31px; font-size: 20px; }
+      .mana-top b { font-size: 12px; }
+      .level-seal { width: 47px; height: 47px; }
+      .found-emblem { display: none; }
+      .scan-button { width: 80px; height: 80px; min-width: 80px; top: 76px; }
+      .nav-symbol { width: 39px; height: 39px; }
+      .nav-action { font-size: 8px; }
+    }
+    @media (min-width: 700px) {
+      .topbar { left: 20px; right: 20px; }
+      .bottom-panel { left: 50%; right: auto; width: min(620px, calc(100% - 40px)); transform: translateX(-50%); bottom: 14px; }
+      .map-rail { left: 20px; top: 42%; }
+      .floating-magic { right: 20px; }
+      .status { left: 20px; }
+      .maplibregl-ctrl-bottom-right { bottom: calc(var(--panel-h, 220px) + 17px) !important; right: 20px; }
+      .object-sheet { left: 50%; right: auto; width: min(440px, calc(100% - 24px)); transform: translateX(-50%); }
+    }
+    @media (max-height: 700px) and (max-width: 699px) {
+      .bottom-panel { padding-top: 8px; padding-bottom: 5px; }
+      .hud-stats { min-height: 62px; }
+      .level-seal { width: 43px; height: 43px; }
+      .scan-button { top: 67px; width: 74px; height: 74px; min-width: 74px; }
+      .bottom-nav { min-height: 65px; margin-top: 13px; }
+      .nav-action { min-height: 59px; }
+      .nav-symbol { width: 36px; height: 36px; }
+      .panel-foot { display: none; }
+    }
+
   </style>
 </head>
 <body>
@@ -414,17 +582,21 @@
 
   <header class="topbar">
     <div class="brand">
-      <span class="brand-emblem" aria-hidden="true">✧</span>
+      <span class="brand-emblem" aria-hidden="true">△</span>
       <div class="brand-copy">
         <div class="brand-title">ПРОБУЖДЕНИЕ</div>
-        <div class="brand-sub">ГОРОДСКАЯ СЕТЬ · СКРЫТЫЙ МИР</div>
+        <div class="brand-sub">СКРЫТЫЙ МИР РЯДОМ</div>
       </div>
     </div>
     <div class="top-actions">
-      <button id="timeBtn" class="top-icon-button time-button" type="button" aria-label="Игровое время" title="Игровое время">Время</button>
+      <button id="timeBtn" class="top-icon-button time-button" type="button" aria-label="Игровое время" title="Игровое время">
+        <span class="time-glyph" aria-hidden="true">☾</span>
+        <span class="time-copy"><b id="headerClock">--:--</b><small id="headerPhase">СУМЕРКИ</small></span>
+      </button>
       <button id="accountBtn" class="top-icon-button account-button" type="button" aria-label="Аккаунт" title="Аккаунт">Аккаунт</button>
     </div>
   </header>
+
   <div class="map-rail" aria-label="Управление картой">
     <button class="map-rail-button" id="locateBtn" type="button" aria-label="Моё местоположение" title="Моё местоположение">Моё местоположение</button>
     <details class="dev-tools">
@@ -436,6 +608,12 @@
     </details>
   </div>
 
+  <button class="magic-toggle floating-magic" id="magicBtn" type="button" aria-label="Магическое зрение">
+    <span class="magic-symbol" aria-hidden="true">◉</span>
+    <span id="magicLabel">Магическое зрение</span>
+    <span class="magic-indicator" aria-hidden="true"></span>
+  </button>
+
   <div class="status" id="status"><strong>Демо-режим</strong><br>Карта загружена. Определите GPS или включите тестовую позицию.</div>
 
   <div class="legend">
@@ -445,13 +623,10 @@
     <div><span style="background:#ffffff"></span>Эмоция</div>
   </div>
 
-  <section class="bottom-panel" id="mainPanel">
+  <section class="bottom-panel" id="mainPanel" aria-label="Игровая панель">
     <button id="panelToggle" class="panel-handle" type="button" aria-label="Свернуть панель" title="Свернуть панель">⌄</button>
-    <div class="panel-overline">
-      <span class="panel-caption"><i aria-hidden="true"></i> СОСТОЯНИЕ ИССЛЕДОВАТЕЛЯ</span>
-      <span class="panel-live"><i></i> НА СВЯЗИ</span>
-    </div>
-    <div class="panel-main">
+
+    <div class="hud-stats">
       <div class="mana-cluster">
         <div class="mana-emblem" aria-hidden="true">◇</div>
         <div class="mana-content">
@@ -459,16 +634,35 @@
           <div class="mana-bar"><div class="mana-fill" id="manaFill"></div></div>
         </div>
       </div>
-      <div class="stats">
-        <div class="stat"><div class="stat-label">Уровень</div><div class="stat-value" id="levelValue">1</div></div>
-        <div class="stat"><div class="stat-label">Опыт</div><div class="stat-value" id="xpValue">0 / 100</div></div>
-        <div class="stat"><div class="stat-label">Найдено</div><div class="stat-value" id="foundValue">0</div></div>
+
+      <div class="level-cluster">
+        <div class="level-seal"><span>УРОВЕНЬ</span><b id="levelValue">1</b></div>
+        <div class="xp-meta"><span>ОПЫТ</span><b id="xpValue">0 / 100</b></div>
+      </div>
+
+      <div class="found-cluster">
+        <div class="found-copy"><span>НАЙДЕНО</span><b id="foundValue">0</b><small>объектов</small></div>
+        <span class="found-emblem" aria-hidden="true">◇</span>
       </div>
     </div>
-    <div class="panel-actions">
-      <button class="magic-toggle" id="magicBtn" type="button">◉ Магическое зрение</button>
-      <button class="primary scan-button" id="readBtn" type="button">Сканировать</button>
-    </div>
+
+    <button class="primary scan-button" id="readBtn" type="button" aria-label="Сканировать эмоции">Сканировать</button>
+
+    <nav class="bottom-nav" aria-label="Игровое меню">
+      <button class="nav-action" id="navCharacter" type="button" aria-label="Персонаж">
+        <span class="nav-symbol" aria-hidden="true">♙</span><span>Персонаж</span>
+      </button>
+      <button class="nav-action" id="navInventory" type="button" aria-label="Инвентарь">
+        <span class="nav-symbol" aria-hidden="true">◇</span><span>Инвентарь</span>
+      </button>
+      <button class="nav-action" id="navQuests" type="button" aria-label="Задания">
+        <span class="nav-symbol" aria-hidden="true">≋</span><span>Задания</span>
+      </button>
+      <button class="nav-action" id="navSettings" type="button" aria-label="Настройки">
+        <span class="nav-symbol" aria-hidden="true">⚙</span><span>Настройки</span>
+      </button>
+    </nav>
+
     <div class="panel-foot">
       <div class="hint" id="mainHint">Считайте эмоции рядом, затем нажмите на эмоцию, чтобы обратить её или собрать.</div>
       <div class="panel-meta">
@@ -659,7 +853,9 @@
       function updateButtons() {
         const b = busy();
         $('magicBtn').disabled = b;
-        $('magicBtn').textContent = b ? 'Недоступно' : (magicVisible ? 'В обычный мир' : 'Магическое зрение');
+        $('magicLabel').textContent = b ? 'Недоступно' : (magicVisible ? 'В обычный мир' : 'Магическое зрение');
+        $('magicBtn').classList.toggle('is-active', magicVisible);
+        $('magicBtn').setAttribute('aria-pressed', magicVisible ? 'true' : 'false');
         $('readBtn').disabled = b || magicVisible;
         $('readBtn').textContent = b ? 'Подождите' : (magicVisible ? 'Недоступно в сумраке' : 'Сканировать');
         updateOrbCard();
@@ -1993,8 +2189,12 @@
       let sliderHeld = false;
       function renderClock() {
         const d = new Date(gameNow()), level = daylight();
-        $('timeValue').textContent = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-        $('timePhase').textContent = level > 0.95 ? 'день' : (level < 0.05 ? 'ночь' : 'сумерки');
+        const clockText = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        const phaseText = level > 0.95 ? 'день' : (level < 0.05 ? 'ночь' : 'сумерки');
+        $('timeValue').textContent = clockText;
+        $('timePhase').textContent = phaseText;
+        $('headerClock').textContent = clockText;
+        $('headerPhase').textContent = phaseText.toLocaleUpperCase('ru-RU');
         if (!sliderHeld) $('timeSlider').value = d.getHours() * 60 + d.getMinutes();
         document.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === clockSpeed));
         $('timeNote').textContent = magicVisible ? 'Цвета времени суток видны в реальности.' : '';
@@ -2048,6 +2248,10 @@
       $('demoBtn').addEventListener('click', enableDemoPosition);
       $('magicBtn').addEventListener('click', startShift);
       $('readBtn').addEventListener('click', readEmotions);
+      $('navCharacter').addEventListener('click', () => toast('Раздел «Персонаж» появится в следующих версиях.'));
+      $('navInventory').addEventListener('click', () => toast('Раздел «Инвентарь» появится в следующих версиях.'));
+      $('navQuests').addEventListener('click', () => toast('Раздел «Задания» появится в следующих версиях.'));
+      $('navSettings').addEventListener('click', () => toast('Раздел «Настройки» появится в следующих версиях.'));
       $('resetBtn').addEventListener('click', () => {
         if (!window.confirm(currentUser ? 'Сбросить весь прогресс аккаунта? Он будет удалён и на сервере.' : 'Сбросить весь тестовый прогресс на этом устройстве?')) return;
         save = normalizeSave({}); closeOrb(); persist(); map.triggerRepaint();
