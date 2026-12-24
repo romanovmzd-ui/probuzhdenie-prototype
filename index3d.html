@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1020">
-  <meta name="description" content="Технический прототип геолокационной игры: карта, GPS и магические объекты.">
-  <title>Пробуждение — прототип 0.1 · 3D</title>
+  <meta name="description" content="Пробуждение — геолокационная игра о скрытом магическом мире в реальном городе.">
+  <title>Пробуждение — скрытый мир</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <style>
     :root {
@@ -145,31 +145,296 @@
     .time-row button { flex: 1; padding: 9px 4px; }
     .time-row button.active { background: #2f5f96; border-color: #9ccaff; }
     .time-note { margin-top: 8px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+
+    /* ---------- НОВАЯ ВИЗУАЛЬНАЯ СИСТЕМА: тонкая городская мистика ---------- */
+    :root {
+      --bg: #090d1a;
+      --panel: rgba(13, 17, 34, .86);
+      --panel-2: rgba(18, 22, 43, .96);
+      --line: rgba(173, 153, 222, .24);
+      --muted: #9da6c2;
+      --text: #f0efff;
+      --blue: #8bc8ff;
+      --violet: #b89be8;
+      --green: #8bdcc4;
+      --mystic-line: rgba(175, 151, 226, .42);
+    }
+    button {
+      border: 1px solid rgba(169, 148, 220, .25);
+      border-radius: 14px;
+      background: rgba(17, 21, 42, .94);
+      color: #eeedff;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.035);
+      transition: background .2s ease, border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+    }
+    button:active { transform: translateY(1px) scale(.985); }
+    button:focus-visible { outline: 2px solid rgba(164, 139, 230, .85); outline-offset: 3px; }
+    button.primary {
+      background: linear-gradient(135deg, rgba(51, 79, 132, .96), rgba(91, 61, 132, .96));
+      border-color: rgba(167, 146, 231, .55);
+      box-shadow: 0 8px 24px rgba(61, 54, 118, .24), inset 0 1px 0 rgba(255,255,255,.12);
+    }
+    button:disabled { opacity: .42; filter: saturate(.55); }
+    .topbar {
+      top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px;
+      align-items: center; gap: 12px;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 13px 9px 10px; border-radius: 17px;
+      border: 1px solid rgba(174,151,226,.28);
+      background: linear-gradient(135deg, rgba(12,17,36,.88), rgba(23,21,48,.75));
+      box-shadow: 0 10px 30px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.04);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    }
+    .brand-emblem {
+      display: grid; place-items: center; flex: 0 0 35px; width: 35px; height: 35px;
+      border: 1px solid rgba(181,158,237,.5); border-radius: 50%;
+      color: #c4aaff; font-size: 23px; line-height: 1;
+      text-shadow: 0 0 12px rgba(166,135,235,.65);
+      box-shadow: inset 0 0 14px rgba(150,117,220,.12), 0 0 18px rgba(127,99,194,.1);
+    }
+    .brand-title { font-size: 13px; font-weight: 760; letter-spacing: .17em; line-height: 1.15; }
+    .brand-sub { margin-top: 4px; color: #a9a4c4; font-size: 8px; letter-spacing: .11em; white-space: nowrap; }
+    .top-actions { display: flex; flex-direction: row; align-items: center; gap: 7px; }
+    .top-icon-button {
+      position: relative; display: grid; place-items: center; width: 43px; height: 43px; padding: 0;
+      border-radius: 50%; font-size: 0; color: #d8ccff;
+      border-color: rgba(177,154,229,.36); background: rgba(13,17,36,.86);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    }
+    .top-icon-button::before { font-size: 21px; line-height: 1; text-shadow: 0 0 12px rgba(157,133,229,.42); }
+    .time-button::before { content: '◷'; }
+    .account-button::before { content: '♙'; font-size: 22px; }
+    .status {
+      top: calc(max(12px, env(safe-area-inset-top)) + 66px); left: 13px;
+      max-width: min(74vw, 300px); padding: 6px 10px;
+      border: 1px solid rgba(164,148,207,.2); border-radius: 9px;
+      color: #c2c0d8; background: rgba(12,16,32,.7);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      font-size: 9px; line-height: 1.3; box-shadow: 0 4px 16px rgba(0,0,0,.12);
+    }
+    .status strong { color: #c3a9f2; font-weight: 700; }
+    .map-rail {
+      position: absolute; z-index: 510; right: 13px; top: 42%;
+      display: flex; flex-direction: column; align-items: center; gap: 9px;
+      pointer-events: auto;
+    }
+    .map-rail-button {
+      display: grid; place-items: center; width: 46px; height: 46px; padding: 0;
+      border-radius: 50%; font-size: 0; color: #c9bcf0;
+      border-color: rgba(177,154,229,.38); background: rgba(13,17,36,.86);
+      backdrop-filter: blur(15px); -webkit-backdrop-filter: blur(15px);
+    }
+    .map-rail-button::before { content: '⌖'; font-size: 25px; line-height: 1; text-shadow: 0 0 14px rgba(139,192,255,.55); }
+    .map-rail-button:disabled { font-size: 0; }
+    .dev-tools { position: relative; }
+    .dev-tools summary {
+      display: grid; place-items: center; list-style: none; cursor: pointer;
+      width: 40px; height: 40px; border-radius: 50%;
+      border: 1px solid rgba(177,154,229,.25); background: rgba(13,17,36,.78);
+      color: #aaa1c9; font-size: 20px; letter-spacing: 2px;
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    }
+    .dev-tools summary::-webkit-details-marker { display: none; }
+    .dev-menu {
+      position: absolute; top: 0; right: 48px; display: flex; flex-direction: column; gap: 7px;
+      width: 160px; padding: 9px; border: 1px solid rgba(177,154,229,.3); border-radius: 14px;
+      background: rgba(12,16,33,.96); box-shadow: 0 12px 30px rgba(0,0,0,.3);
+      backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    }
+    .dev-menu button { padding: 9px 10px; font-size: 11px; text-align: left; }
+    .bottom-panel {
+      position: absolute; z-index: 500; left: 10px; right: 10px;
+      bottom: max(9px, env(safe-area-inset-bottom));
+      padding: 15px 14px 11px; border: 1px solid rgba(174,151,226,.34); border-radius: 23px;
+      background: linear-gradient(145deg, rgba(13,17,37,.92), rgba(20,18,42,.86));
+      backdrop-filter: blur(22px) saturate(1.25); -webkit-backdrop-filter: blur(22px) saturate(1.25);
+      box-shadow: 0 16px 42px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.055);
+      overflow: visible;
+    }
+    .bottom-panel::before {
+      content: ''; position: absolute; top: -1px; left: 22%; right: 22%; height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(193,169,255,.72), transparent);
+      pointer-events: none;
+    }
+    .panel-handle {
+      position: absolute; top: 5px; left: 50%; transform: translateX(-50%);
+      display: grid; place-items: center; width: 45px; height: 13px; padding: 0;
+      border: 0; border-radius: 0 0 9px 9px; background: transparent; box-shadow: none;
+      color: rgba(196,177,236,.72); font-size: 16px; line-height: 10px;
+    }
+    .panel-handle:active { transform: translateX(-50%); }
+    .panel-overline { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 3px 11px; padding-top: 3px; }
+    .panel-caption { color: #a9a2c7; font-size: 8px; letter-spacing: .16em; font-weight: 700; }
+    .panel-caption i { display: inline-block; width: 5px; height: 5px; margin: 0 5px 1px 0; border-radius: 50%; background: #ad91e8; box-shadow: 0 0 9px #ad91e8; }
+    .panel-live { color: #8e9dba; font-size: 8px; letter-spacing: .12em; white-space: nowrap; }
+    .panel-live i { display: inline-block; width: 5px; height: 5px; margin: 0 5px 1px 0; border-radius: 50%; background: #7fd8b6; box-shadow: 0 0 7px rgba(127,216,182,.75); }
+    .panel-main { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: center; gap: 12px; }
+    .mana-cluster { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .mana-emblem {
+      display: grid; place-items: center; flex: 0 0 39px; width: 39px; height: 39px;
+      border: 1px solid rgba(134,191,255,.48); border-radius: 50%;
+      color: #93caff; font-size: 25px; line-height: 1;
+      background: radial-gradient(circle, rgba(66,125,190,.23), rgba(24,30,58,.32));
+      box-shadow: inset 0 0 12px rgba(95,164,255,.12), 0 0 15px rgba(82,147,233,.13);
+    }
+    .mana-content { flex: 1; min-width: 0; }
+    .mana { margin: 0; }
+    .mana-top { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; color: #9ea6c3; font-size: 8px; letter-spacing: .13em; text-transform: uppercase; }
+    .mana-top b { color: #f0edff; font-size: 13px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+    .mana-bar { margin-top: 7px; height: 5px; border-radius: 9px; background: rgba(255,255,255,.09); overflow: hidden; }
+    .mana-fill { background: linear-gradient(90deg, #6bbaff, #9d83df); box-shadow: 0 0 12px rgba(130,166,255,.7); }
+    .stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 4px; }
+    .stat { min-width: 0; padding: 5px 6px; border: 0; border-left: 1px solid rgba(173,153,222,.2); border-radius: 0; background: transparent; text-align: center; }
+    .stat:first-child { border-left: 0; }
+    .stat-label { color: #9995b6; font-size: 7px; letter-spacing: .1em; }
+    .stat-value { margin-top: 4px; color: #eeecff; font-size: 12px; font-weight: 720; font-variant-numeric: tabular-nums; }
+    .panel-actions { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.08fr); gap: 9px; margin-top: 13px; }
+    .panel-actions button { min-width: 0; height: 45px; padding: 0 10px; font-size: 11px; letter-spacing: .025em; }
+    .magic-toggle {
+      border-color: rgba(169,145,225,.42); color: #c6b5ec;
+      background: linear-gradient(135deg, rgba(64,48,92,.53), rgba(26,25,50,.85));
+    }
+    .magic-toggle:active { box-shadow: 0 0 18px rgba(159,119,231,.16); }
+    .scan-button { position: relative; letter-spacing: .04em !important; }
+    .scan-button::before { content: '⌾'; margin-right: 7px; color: #d7d0ff; font-size: 17px; vertical-align: -1px; }
+    .panel-foot { margin-top: 9px; }
+    .hint { margin: 0 2px 6px; color: #9da6c0; font-size: 9px; line-height: 1.35; text-align: center; }
+    .panel-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; }
+    .footer-note { margin: 0; color: #777f9b; font-size: 8px; line-height: 1.25; text-align: left; }
+    .footer-note a { color: #9d9abe; }
+    #syncNote { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bottom-panel.collapsed { padding-top: 13px; padding-bottom: 10px; }
+    .bottom-panel.collapsed .panel-overline { margin-bottom: 8px; }
+    .bottom-panel.collapsed .stats, .bottom-panel.collapsed .panel-foot { display: none; }
+    .bottom-panel.collapsed .panel-main { grid-template-columns: 1fr; }
+    .bottom-panel.collapsed .panel-actions { margin-top: 9px; }
+    .object-sheet {
+      position: absolute; z-index: 710; left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom));
+      padding: 21px 18px 17px; border: 1px solid rgba(177,153,230,.38); border-radius: 24px;
+      background: radial-gradient(circle at 90% 0%, rgba(116,84,169,.18), transparent 38%), linear-gradient(150deg, rgba(22,23,48,.98), rgba(9,14,30,.985));
+      box-shadow: 0 22px 65px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.06);
+      backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+    }
+    .object-sheet::before { content: '✧'; position: absolute; top: 17px; right: 58px; color: rgba(186,159,236,.48); font-size: 21px; }
+    .sheet-kicker { color: #b89ce9; font-size: 9px; letter-spacing: .19em; font-weight: 700; }
+    .sheet-title { margin: 9px 0 7px; font-size: 22px; font-weight: 730; letter-spacing: .01em; }
+    .sheet-description { color: #c2c2d7; font-size: 13px; line-height: 1.55; }
+    .sheet-meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 15px; padding-top: 11px; border-top: 1px solid rgba(173,153,222,.18); color: #9da1bf; font-size: 10px; }
+    .sheet-actions { display: flex; gap: 8px; margin-top: 15px; }
+    .sheet-actions button { flex: 1; min-height: 44px; font-size: 11px; }
+    .close-x { float: right; width: 32px; height: 32px; padding: 0; border-radius: 50%; color: #bcb2d9; background: rgba(255,255,255,.035); box-shadow: none; }
+    .sheet-backdrop { background: rgba(3,5,15,.58); backdrop-filter: blur(3px); }
+    .time-panel {
+      top: calc(max(12px, env(safe-area-inset-top)) + 57px); right: 12px;
+      border: 1px solid rgba(177,153,230,.33); border-radius: 18px;
+      background: rgba(13,17,36,.96); box-shadow: 0 18px 42px rgba(0,0,0,.38);
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    }
+    .time-head b { color: #e7dcff; }
+    .time-head span { color: #a6a0c1; }
+    .time-row button.active { background: rgba(98,73,145,.7); border-color: rgba(185,158,234,.7); }
+    .time-panel input { accent-color: #aa8de0; }
+    #orbCard.orb-card {
+      display: none; position: fixed; left: 12px; right: 12px;
+      bottom: calc(var(--panel-h, 210px) + 22px + env(safe-area-inset-bottom,0px));
+      z-index: 600; width: auto; max-width: 430px; margin: 0 auto; padding: 18px 16px 15px;
+      border-radius: 20px; border: 1px solid rgba(177,153,230,.38);
+      background: radial-gradient(circle at 50% 0%, rgba(112,82,164,.2), transparent 48%), rgba(14,18,38,.96);
+      color: var(--text); text-align: center; box-shadow: 0 18px 48px rgba(0,0,0,.42);
+      backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+    }
+    .orb-close { position: absolute; top: 10px; right: 10px; width: 29px; height: 29px; padding: 0; border-radius: 50%; box-shadow: none; }
+    .orb-mark { margin-bottom: 5px; color: #c1a8ef; font-size: 23px; text-shadow: 0 0 18px rgba(172,140,231,.7); }
+    .orb-title { display: block; margin-top: 8px; color: #f0edff; font-size: 17px; }
+    .orb-note { margin: 7px 0 12px; color: #a9a6c4; font-size: 11px; }
+    .orb-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
+    .orb-actions button { flex: 1 1 30%; min-height: 40px; padding: 8px; font-size: 10px; }
+    .welcome { background: radial-gradient(ellipse at 50% 18%, rgba(89,66,133,.35), transparent 42%), radial-gradient(circle at 50% 100%, #12172d, #070a16 72%); }
+    .welcome-card { position: relative; width: min(390px, 100%); padding: 30px 22px 24px; border: 1px solid rgba(177,153,230,.3); border-radius: 25px; background: rgba(13,17,36,.86); box-shadow: 0 24px 70px rgba(0,0,0,.44), inset 0 1px 0 rgba(255,255,255,.05); backdrop-filter: blur(22px); }
+    .welcome-card::before { content: '✧'; display: block; margin: 0 auto 9px; color: #b89be8; text-align: center; font-size: 30px; text-shadow: 0 0 20px rgba(169,137,229,.6); }
+    .welcome h1 { font-family: Georgia, 'Times New Roman', serif; font-size: 24px; letter-spacing: .17em; }
+    .welcome-sub { margin: 8px 0 22px; color: #aaa3c7; font-size: 9px; letter-spacing: .15em; }
+    .auth-input { border-color: rgba(177,153,230,.24); border-radius: 13px; background: rgba(7,11,25,.75); }
+    .auth-input:focus { outline: 1px solid rgba(172,146,230,.65); border-color: rgba(172,146,230,.65); }
+    .welcome-buttons button { min-height: 44px; font-size: 11px; }
+    .welcome-build { color: #777f9e; }
+    .toast { border-color: rgba(177,153,230,.42); border-radius: 16px; background: rgba(14,18,38,.97); box-shadow: 0 15px 40px rgba(0,0,0,.42); backdrop-filter: blur(16px); }
+    .legend { border-color: rgba(177,153,230,.25); border-radius: 13px; background: rgba(12,16,34,.82); backdrop-filter: blur(14px); }
+    .maplibregl-ctrl-group { overflow: hidden; border: 1px solid rgba(177,153,230,.3); border-radius: 13px; background: rgba(13,17,36,.88); box-shadow: 0 8px 22px rgba(0,0,0,.25); backdrop-filter: blur(14px); }
+    .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1) sepia(.25) hue-rotate(220deg) saturate(.8); }
+    .maplibregl-ctrl-bottom-right { bottom: calc(var(--panel-h, 215px) + 22px); right: 12px; }
+    @media (max-width: 430px) {
+      .brand { padding: 8px 10px 8px 8px; gap: 8px; }
+      .brand-emblem { width: 31px; height: 31px; flex-basis: 31px; font-size: 21px; }
+      .brand-title { font-size: 11px; }
+      .brand-sub { font-size: 7px; letter-spacing: .08em; }
+      .top-icon-button { width: 39px; height: 39px; }
+      .panel-main { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 7px; }
+      .mana-emblem { flex-basis: 34px; width: 34px; height: 34px; font-size: 22px; }
+      .stat { padding-left: 3px; padding-right: 3px; }
+      .stat-label { font-size: 6px; letter-spacing: .06em; }
+      .stat-value { font-size: 11px; }
+      .panel-actions { gap: 7px; }
+      .panel-actions button { padding: 0 7px; font-size: 10px; }
+      .panel-meta .attribution { display: none; }
+    }
+    @media (min-width: 700px) {
+      .bottom-panel { left: 50%; right: auto; width: min(560px, calc(100% - 36px)); bottom: 18px; transform: translateX(-50%); }
+      .maplibregl-ctrl-bottom-right { bottom: calc(var(--panel-h, 215px) + 28px); right: 18px; }
+      .map-rail { right: 20px; top: 38%; }
+      .status { top: 78px; }
+      .object-sheet { left: 50%; right: auto; width: min(440px, calc(100% - 24px)); transform: translateX(-50%); bottom: 18px; }
+    }
+    @media (max-height: 700px) and (max-width: 699px) {
+      .bottom-panel { padding-top: 11px; padding-bottom: 8px; }
+      .panel-overline { margin-bottom: 7px; }
+      .panel-actions { margin-top: 8px; }
+      .panel-foot { display: none; }
+    }
+
   </style>
 </head>
 <body>
-  <div id="orbCard" style="display:none;position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:600;max-width:420px;margin:0 auto;padding:14px;border-radius:16px;background:var(--panel-2);border:1px solid var(--line);text-align:center">
-    <button id="orbClose" style="float:right">✕</button>
-    <b id="orbTitle"></b>
-    <div id="orbNote" style="color:var(--muted);font-size:12px;margin:6px 0 10px"></div>
-    <button id="orbLight" style="padding:10px 12px;margin:3px">Обратить к Свету</button>
-    <button id="orbDark" style="padding:10px 12px;margin:3px">Обратить к Тьме</button>
-    <button id="orbCollect" style="padding:10px 12px;margin:3px">🌀 Собрать эмоцию</button>
-  </div>
+  <section id="orbCard" class="orb-card" aria-live="polite">
+    <button id="orbClose" class="orb-close" type="button" aria-label="Закрыть">✕</button>
+    <div class="orb-mark" aria-hidden="true">✧</div>
+    <div class="sheet-kicker">ЭМОЦИОНАЛЬНЫЙ ОТГОЛОСОК</div>
+    <b id="orbTitle" class="orb-title"></b>
+    <div id="orbNote" class="orb-note"></div>
+    <div class="orb-actions">
+      <button id="orbLight" type="button">Обратить к Свету</button>
+      <button id="orbDark" type="button">Обратить к Тьме</button>
+      <button id="orbCollect" class="primary" type="button">Собрать эмоцию</button>
+    </div>
+  </section>
   <div id="map" aria-label="Игровая карта"></div>
 
   <header class="topbar">
     <div class="brand">
-      <div class="brand-title">ПРОБУЖДЕНИЕ</div>
-      <div class="brand-sub">ТЕХНИЧЕСКИЙ ПРОТОТИП · 0.1 · 3D</div>
+      <span class="brand-emblem" aria-hidden="true">✧</span>
+      <div class="brand-copy">
+        <div class="brand-title">ПРОБУЖДЕНИЕ</div>
+        <div class="brand-sub">ГОРОДСКАЯ СЕТЬ · СКРЫТЫЙ МИР</div>
+      </div>
     </div>
     <div class="top-actions">
-      <button class="primary" id="locateBtn">◎ Моё местоположение</button>
-      <button id="demoBtn">Тестовая позиция</button>
-      <button id="timeBtn" type="button">🕒 Время</button>
-      <button id="accountBtn">👤 Войти</button>
+      <button id="timeBtn" class="top-icon-button time-button" type="button" aria-label="Игровое время" title="Игровое время">Время</button>
+      <button id="accountBtn" class="top-icon-button account-button" type="button" aria-label="Аккаунт" title="Аккаунт">Аккаунт</button>
     </div>
   </header>
+  <div class="map-rail" aria-label="Управление картой">
+    <button class="map-rail-button" id="locateBtn" type="button" aria-label="Моё местоположение" title="Моё местоположение">Моё местоположение</button>
+    <details class="dev-tools">
+      <summary aria-label="Служебные инструменты" title="Служебные инструменты">···</summary>
+      <div class="dev-menu">
+        <button id="demoBtn" type="button">Тестовая позиция</button>
+        <button id="resetBtn" type="button">Сбросить тест</button>
+      </div>
+    </details>
+  </div>
 
   <div class="status" id="status"><strong>Демо-режим</strong><br>Карта загружена. Определите GPS или включите тестовую позицию.</div>
 
@@ -181,23 +446,37 @@
   </div>
 
   <section class="bottom-panel" id="mainPanel">
-    <button id="panelToggle" type="button"></button>
-    <div class="mana"><div class="mana-top"><span>Мана</span><b id="manaValue">0 / 100</b></div><div class="mana-bar"><div class="mana-fill" id="manaFill"></div></div></div>
-    
-    <button class="primary collect-btn" id="readBtn" type="button">👂 Считать эмоции</button>
-    <div class="stats">
-      <div class="stat"><div class="stat-label">Уровень</div><div class="stat-value" id="levelValue">1</div></div>
-      <div class="stat"><div class="stat-label">Опыт</div><div class="stat-value" id="xpValue">0 / 100</div></div>
-      <div class="stat"><div class="stat-label">Найдено</div><div class="stat-value" id="foundValue">0</div></div>
+    <button id="panelToggle" class="panel-handle" type="button" aria-label="Свернуть панель" title="Свернуть панель">⌄</button>
+    <div class="panel-overline">
+      <span class="panel-caption"><i aria-hidden="true"></i> СОСТОЯНИЕ ИССЛЕДОВАТЕЛЯ</span>
+      <span class="panel-live"><i></i> НА СВЯЗИ</span>
     </div>
-    <div class="toolbar">
-      <button class="primary" id="magicBtn">◉ В СУМРАК</button>
-      <button id="resetBtn">Сбросить тест</button>
+    <div class="panel-main">
+      <div class="mana-cluster">
+        <div class="mana-emblem" aria-hidden="true">◇</div>
+        <div class="mana-content">
+          <div class="mana-top"><span>МАНА</span><b id="manaValue">0 / 100</b></div>
+          <div class="mana-bar"><div class="mana-fill" id="manaFill"></div></div>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="stat-label">Уровень</div><div class="stat-value" id="levelValue">1</div></div>
+        <div class="stat"><div class="stat-label">Опыт</div><div class="stat-value" id="xpValue">0 / 100</div></div>
+        <div class="stat"><div class="stat-label">Найдено</div><div class="stat-value" id="foundValue">0</div></div>
+      </div>
     </div>
-    <div class="hint" id="mainHint">Считайте эмоции рядом, затем нажмите на эмоцию, чтобы обратить её или собрать.</div>
-    <div class="footer-note" id="guardNote"></div>
-    <div class="footer-note" id="syncNote">Не выполнен вход</div>
-    <div class="footer-note">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></div>
+    <div class="panel-actions">
+      <button class="magic-toggle" id="magicBtn" type="button">◉ Магическое зрение</button>
+      <button class="primary scan-button" id="readBtn" type="button">Сканировать</button>
+    </div>
+    <div class="panel-foot">
+      <div class="hint" id="mainHint">Считайте эмоции рядом, затем нажмите на эмоцию, чтобы обратить её или собрать.</div>
+      <div class="panel-meta">
+        <span class="footer-note" id="guardNote"></span>
+        <span class="footer-note" id="syncNote">Не выполнен вход</span>
+        <span class="footer-note attribution">Карта © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a></span>
+      </div>
+    </div>
   </section>
 
   <section class="time-panel" id="timePanel">
@@ -380,9 +659,9 @@
       function updateButtons() {
         const b = busy();
         $('magicBtn').disabled = b;
-        $('magicBtn').textContent = b ? 'Игрок занят' : (magicVisible ? '◉ В РЕАЛЬНОСТЬ' : '◉ В СУМРАК');
+        $('magicBtn').textContent = b ? 'Недоступно' : (magicVisible ? 'В обычный мир' : 'Магическое зрение');
         $('readBtn').disabled = b || magicVisible;
-        $('readBtn').textContent = b ? 'Игрок занят' : (magicVisible ? 'Считать эмоции можно только в реальности' : '👂 Считать эмоции');
+        $('readBtn').textContent = b ? 'Подождите' : (magicVisible ? 'Недоступно в сумраке' : 'Сканировать');
         updateOrbCard();
       }
       function runAction(icon, done) {
@@ -1632,10 +1911,12 @@
 
       function setPanel(collapsed) {
         $('mainPanel').classList.toggle('collapsed', collapsed);
-        $('panelToggle').textContent = collapsed ? '▴ Развернуть меню' : '▾ Свернуть меню';
+        $('panelToggle').textContent = collapsed ? '⌃' : '⌄';
+        $('panelToggle').setAttribute('aria-label', collapsed ? 'Развернуть панель' : 'Свернуть панель');
+        $('panelToggle').title = collapsed ? 'Развернуть панель' : 'Свернуть панель';
       }
       $('panelToggle').addEventListener('click', () => setPanel(!$('mainPanel').classList.contains('collapsed')));
-      setPanel(window.innerWidth < 700);   // на телефоне сразу свёрнуто
+      setPanel(false);   // показываем обновлённую панель; пользователь может свернуть её кнопкой
       if (window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--panel-h', $('mainPanel').offsetHeight + 'px')).observe($('mainPanel'));
 
       // ---------- Туман вокруг игрока ----------
