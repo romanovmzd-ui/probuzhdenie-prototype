@@ -604,7 +604,7 @@
         });
         const disc = new T.Mesh(new T.RingGeometry(0.5, COLLECT_RADIUS, 96, 48), waveMaterial);
         // поток: мелкие частицы летят от персонажа к эмоции, всё гуще и быстрее
-        const COUNT = 420, seeds = new Float32Array(COUNT * 3);
+        const COUNT = 210, seeds = new Float32Array(COUNT * 3);
         for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
         const streamMaterial = new T.ShaderMaterial({
           transparent: true, depthWrite: false,
@@ -623,7 +623,7 @@
               alpha = on * smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.93, 1.0, t)) * (1.0 - smoothstep(duration - 0.3, duration, age));
               hot = position.y;
               gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0);
-              gl_PointSize = (2.5 + 3.5 * position.z + 3.0 * power) * ratio;
+              gl_PointSize = (1.25 + 1.75 * position.z + 1.5 * power) * ratio;
             }`,
           fragmentShader: `uniform vec3 color; varying float alpha; varying float hot;
             void main() {
@@ -1316,7 +1316,7 @@
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 60';
+      const BUILD = 'сборка 61';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
