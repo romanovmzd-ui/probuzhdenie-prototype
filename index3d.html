@@ -183,6 +183,18 @@ svg{display:block;width:100%;height:100%}
 .status{top:calc(env(safe-area-inset-top) + 128px);max-width:58vw}
 .time-panel{top:calc(env(safe-area-inset-top) + 72px)}
 .maplibregl-ctrl-bottom-right{display:none}
+
+/* сборка 63 */
+button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+.status{left:12px;right:12px;max-width:420px;font-size:11px;padding:8px 12px}
+.gem{width:24px;height:34px;filter:drop-shadow(0 0 7px #2bb8ff)}.chest{width:36px;height:32px;flex:none;filter:drop-shadow(0 0 5px #f0b04a88)}
+.hud-bar .mana-fill{background:linear-gradient(90deg,#1f8fff,#5fe0ff);box-shadow:0 0 8px #2bb8ff}
+.dock-btn{width:18%;font-size:9.5px;gap:2px;padding:0}
+.dock-btn svg{width:46px;height:46px;padding:10px;border-radius:50%;border:1px solid var(--rim);background:radial-gradient(#2c2766,#141030);fill:#aaa6e822;color:#cfcaff}
+#readBtn{flex:none;width:92px;height:92px;box-shadow:0 0 24px #3aa0ff,0 0 0 5px #17123c,0 0 0 7px #a77bff,0 0 22px 9px #7b4dff66}
+#readBtn::before,#readBtn::after{content:"";position:absolute;top:50%;width:46px;height:2px;pointer-events:none;background:linear-gradient(90deg,transparent,#b98cff)}
+#readBtn::before{right:100%}#readBtn::after{left:100%;transform:scaleX(-1)}
+#readLabel{bottom:-14px}
 </style>
 </head>
 <body>
@@ -217,9 +229,9 @@ svg{display:block;width:100%;height:100%}
 
   <section id="mainPanel">
     <div class="hud-bar">
-      <div class="mana"><i class="gem">◆</i><div><small>МАНА</small><b id="manaValue">0 / 100</b></div><div class="mana-bar"><div class="mana-fill" id="manaFill"></div></div></div>
+      <div class="mana"><i class="gem"><svg viewBox="0 0 24 34"><path fill="#38c8ff" d="M12 0 23 9v16L12 34 1 25V9Z"/><path fill="#a5ecff" d="M12 0 17 11 12 34 7 11Z"/><path fill="none" stroke="#e2fbff" stroke-width=".8" d="M1 9l6 2 5-11 5 11 6-2M7 11h10"/></svg></i><div><small>МАНА</small><b id="manaValue">0 / 100</b></div><div class="mana-bar"><div class="mana-fill" id="manaFill"></div></div></div>
       <div class="lvl"><b id="levelValue">1</b><small><span id="xpValue">0 / 100</span> XP</small></div>
-      <div class="found"><div><small>НАЙДЕНО</small><b><span id="foundValue">0</span> объектов</b></div><i>🧰</i></div>
+      <div class="found"><div><small>НАЙДЕНО</small><b><span id="foundValue">0</span> <span id="foundWord">объектов</span></b></div><i class="chest"><svg viewBox="0 0 32 28"><path fill="#8a5a2b" stroke="#f0c46a" stroke-width="1.6" d="M3 12Q3 3 16 3t13 9v13H3Z"/><path fill="none" stroke="#f0c46a" stroke-width="1.6" d="M3 13h26M9 4v21M23 4v21"/><rect x="13.5" y="10.5" width="5" height="7" rx="1" fill="#ffe29a"/></svg></i></div>
     </div>
     <nav class="dock">
       <button type="button" class="dock-btn" data-soon="Персонаж"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3C6 5 5 12 4 21h16c-1-9-2-16-8-18Z"/><path d="M9 11c0 6 6 6 6 0-2-3-4-3-6 0Z"/></svg><span>Персонаж</span></button>
@@ -232,6 +244,7 @@ svg{display:block;width:100%;height:100%}
   </section>
   <div id="settings">
     <b>Настройки</b>
+    <button id="cityBtn" type="button">Объёмный город</button>
     <button id="demoBtn" type="button">Тестовая позиция</button>
     <button id="resetBtn" type="button">Сбросить тест</button>
     <div class="hint" id="mainHint">Считайте эмоции рядом, затем нажмите на эмоцию, чтобы обратить её или собрать.</div>
@@ -1177,11 +1190,13 @@ svg{display:block;width:100%;height:100%}
         $('levelValue').textContent = String(level);
         $('xpValue').textContent = `${save.xp % 100} / 100`;
         $('foundValue').textContent = String(save.found.length);
+        { const n = Number($('foundValue').textContent) || 0, d = n % 10, h = n % 100;
+          $('foundWord').textContent = d === 1 && h !== 11 ? 'объект' : (d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'объекта' : 'объектов'); }
         $('manaValue').textContent = `${save.mana} / ${MANA_MAX}`;
         $('manaFill').style.width = `${(save.mana / MANA_MAX) * 100}%`;
         updateOrbCard();
       }
-      function setStatus(html) { $('status').innerHTML = html; }
+      function setStatus(html) { const box = document.querySelector('.status'); box.style.display = ''; clearTimeout(box.hideTimer); box.hideTimer = setTimeout(() => { box.style.display = 'none'; }, 6000);  $('status').innerHTML = html; }
       function toast(message) {
         const el = $('toast'); el.textContent = message; el.classList.add('show');
         window.clearTimeout(toast.timer); toast.timer = window.setTimeout(() => el.classList.remove('show'), 2600);
@@ -1294,7 +1309,7 @@ svg{display:block;width:100%;height:100%}
         updatePlayerOnMap(point, 10, true);
         createObjectMarkers(DEFAULT_CENTER);
         objectAnchorIsDemo = true;
-        setStatus('<strong>Тестовая позиция активна</strong><br>Это условная точка в центре Милана, не ваши реальные координаты. Нажимайте на карту, чтобы перемещаться, а кнопкой «Считать эмоции» вызывайте эмоции рядом. Для настоящего GPS нажмите верхнюю кнопку.');
+        setStatus('<strong>Тестовая позиция активна</strong><br>Это условная точка в центре Милана, не ваши реальные координаты. Нажимайте на карту, чтобы перемещаться, а кнопкой «Сканировать» вызывайте эмоции рядом. Для настоящего GPS нажмите кнопку с прицелом справа.');
         toast('Включена тестовая позиция. GPS не используется.');
       }
 
@@ -1355,7 +1370,7 @@ svg{display:block;width:100%;height:100%}
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 62';
+      const BUILD = 'сборка 64';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1800,6 +1815,71 @@ svg{display:block;width:100%;height:100%}
       $('locateBtn').addEventListener('click', locatePlayer);
       $('demoBtn').addEventListener('click', enableDemoPosition);
       $('magicBtn').addEventListener('click', startShift);
+      // ---------- объёмный город (сборка 64), выключается в настройках ----------
+      let cityOn = true;
+      try { cityOn = localStorage.getItem('probCity') !== '0'; } catch (_) {}
+      function windowsImage() {
+        const c = document.createElement('canvas'); c.width = c.height = 64;
+        const g = c.getContext('2d');
+        g.fillStyle = '#1b2048'; g.fillRect(0, 0, 64, 64);
+        for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+          const k = (x * 37 + y * 91 + x * y * 13) % 17;
+          g.fillStyle = k < 2 ? '#ffd58a' : (k === 2 ? '#c98f55' : '#262d5e');
+          g.fillRect(x * 8 + 2, y * 8 + 2, 3, 4);
+        }
+        return g.getImageData(0, 0, 64, 64);
+      }
+      function addCity() {
+        const layers = map.getStyle().layers;
+        const pick = (re, type) => layers.find((l) => !l.id.startsWith('city-') && l.type === type && re.test(l['source-layer'] || ''));
+        const b = pick(/^buildings?$/, 'fill'), r = pick(/^(roads|transportation)$/, 'line'), w = pick(/^water$/, 'fill');
+        if (!b || !r || !w) return false;
+        if (!map.hasImage('city-windows')) map.addImage('city-windows', windowsImage(), { pixelRatio: 2 });
+        const from = (l) => ({ source: l.source, 'source-layer': l['source-layer'] });
+        const poly = ['==', ['geometry-type'], 'Polygon'];
+        const street = ['!', ['in', ['coalesce', ['get', 'kind'], ['get', 'class'], ''], ['literal', ['path', 'rail', 'ferry', 'track', 'other']]]];
+        const h = ['coalesce', ['get', 'render_height'], ['get', 'height'], 12];
+        const width = (a, c) => ['interpolate', ['exponential', 1.6], ['zoom'], 13, a, 18, c];
+        map.addLayer({ id: 'city-night', type: 'background', paint: { 'background-color': '#070a24', 'background-opacity': 0 } });
+        map.addLayer({ id: 'city-water', type: 'line', ...from(w), filter: poly, paint: { 'line-color': '#5a7dff', 'line-width': width(1, 8), 'line-blur': width(1, 7) } });
+        map.addLayer({ id: 'city-glow', type: 'line', ...from(r), filter: street, paint: { 'line-color': '#ff9d3c', 'line-width': width(2, 18), 'line-blur': width(2, 14) } });
+        map.addLayer({ id: 'city-road', type: 'line', ...from(r), filter: street, paint: { 'line-color': '#ffd9a0', 'line-width': width(0.4, 2) } });
+        const walls = (id, paint) => map.addLayer({ id, type: 'fill-extrusion', ...from(b), minzoom: 14, filter: poly, paint: { 'fill-extrusion-height': h, 'fill-extrusion-opacity': 0.88, ...paint } });
+        walls('city-day', { 'fill-extrusion-color': '#d9d3cc' });
+        walls('city-walls', { 'fill-extrusion-pattern': 'city-windows' });
+        walls('city-roof', { 'fill-extrusion-base': h, 'fill-extrusion-height': ['+', h, 0.7], 'fill-extrusion-color': '#343b72' });
+        return true;
+      }
+      const CITY_IDS = ['city-night', 'city-water', 'city-glow', 'city-road', 'city-day', 'city-walls', 'city-roof'];
+      function syncCity() {
+        try {
+          if (!map.getLayer('city-roof') && (!cityOn || !addCity())) return;
+          // город лежит поверх обычной карты, но под кругами, дымкой и кристаллом
+          const ids = map.getStyle().layers.map((l) => l.id);
+          const top = ids.find((id) => /^(accuracy|reach|fog|crystal)/.test(id));
+          const lastBase = ids.reduce((n, id, i) => (/^(city-|accuracy|reach|fog|crystal)/.test(id) ? n : i), 0);
+          if (ids.indexOf('city-night') < lastBase) CITY_IDS.forEach((id) => map.moveLayer(id, top));
+          const night = Math.max(1 - daylight(), magicMix), dark = night > 0.5;
+          CITY_IDS.forEach((id) => {
+            const show = cityOn && (id === 'city-day' ? !dark : (id === 'city-walls' ? dark : true));
+            map.setLayoutProperty(id, 'visibility', show ? 'visible' : 'none');
+          });
+          map.setPaintProperty('city-night', 'background-opacity', 0.6 * night);
+          map.setPaintProperty('city-glow', 'line-opacity', 0.55 * night);
+          map.setPaintProperty('city-road', 'line-opacity', 0.8 * night);
+          map.setPaintProperty('city-water', 'line-opacity', 0.6 * night);
+          map.setPaintProperty('city-roof', 'fill-extrusion-color', dark ? '#343b72' : '#bdb6b0');
+        } catch (e) { console.warn('Объёмный город:', e); }
+      }
+      window.setInterval(syncCity, 500);
+      function cityLabel() { $('cityBtn').textContent = 'Объёмный город: ' + (cityOn ? 'вкл' : 'выкл'); }
+      $('cityBtn').addEventListener('click', () => {
+        cityOn = !cityOn;
+        try { localStorage.setItem('probCity', cityOn ? '1' : '0'); } catch (_) {}
+        cityLabel(); syncCity();
+      });
+      cityLabel();
+
       $('zoomIn').addEventListener('click', () => map.zoomIn());
       $('zoomOut').addEventListener('click', () => map.zoomOut());
       $('northBtn').addEventListener('click', () => map.easeTo({ bearing: 0 }));
