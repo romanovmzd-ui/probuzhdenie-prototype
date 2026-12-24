@@ -195,6 +195,13 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
 #readBtn::before,#readBtn::after{content:"";position:absolute;top:50%;width:46px;height:2px;pointer-events:none;background:linear-gradient(90deg,transparent,#b98cff)}
 #readBtn::before{right:100%}#readBtn::after{left:100%;transform:scaleX(-1)}
 #readLabel{bottom:-14px}
+
+/* веер магии */
+#readBtn{touch-action:none;-webkit-touch-callout:none}
+#wheel{display:none;position:fixed;inset:0;z-index:750;pointer-events:none}#wheel.open{display:block}
+.spell{position:fixed;transform:translate(-50%,-50%);width:78px;min-height:78px;padding:6px 3px;border-radius:50%;pointer-events:auto;font-size:10px;line-height:1.15;color:#ece9ff;background:#17123cf2;border:1px solid #a77bff;box-shadow:0 0 14px #7b4dff88}
+.spell i{display:block;font-style:normal;font-size:22px}.spell small{display:block;font-size:8px;color:#aaa6d6}
+.spell.off{opacity:.6}.spell.hot{transform:translate(-50%,-50%) scale(1.18);background:#3b2a86;box-shadow:0 0 24px #5cc8ff}
 </style>
 </head>
 <body>
@@ -236,7 +243,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
     <nav class="dock">
       <button type="button" class="dock-btn" data-soon="Персонаж"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3C6 5 5 12 4 21h16c-1-9-2-16-8-18Z"/><path d="M9 11c0 6 6 6 6 0-2-3-4-3-6 0Z"/></svg><span>Персонаж</span></button>
       <button type="button" class="dock-btn" data-soon="Инвентарь"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="14" height="14" rx="4"/><path d="M9 7V4h6v3M8 14h8"/></svg><span>Инвентарь</span></button>
-      <button type="button" id="readBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><path d="M12 1v5M12 18v5M1 12h5M18 12h5"/></svg><span id="readLabel">Сканировать</span></button>
+      <button type="button" id="readBtn"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 2l2.2 7.3L20.5 12l-7.3 2.7L11 22l-2.2-7.3L1.5 12l7.3-2.7Z"/><path d="M19 2l1 3 3 1-3 1-1 3-1-3-3-1 3-1Z"/></svg><span id="readLabel">Магия</span></button>
       <button type="button" class="dock-btn" data-soon="Задания"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h12v15a3 3 0 0 1-3 3H6a3 3 0 0 0 3-3V5a2 2 0 0 0-4 0v3h4M12 8h4M12 12h4"/></svg><span>Задания</span></button>
       <button type="button" class="dock-btn" id="settingsBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7" stroke-width="3" stroke-dasharray="3 2.5"/></svg><span>Настройки</span></button>
     </nav>
@@ -244,7 +251,6 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
   </section>
   <div id="settings">
     <b>Настройки</b>
-    <button id="cityBtn" type="button">Объёмный город</button>
     <button id="demoBtn" type="button">Тестовая позиция</button>
     <button id="resetBtn" type="button">Сбросить тест</button>
     <div class="hint" id="mainHint">Считайте эмоции рядом, затем нажмите на эмоцию, чтобы обратить её или собрать.</div>
@@ -433,8 +439,8 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         const b = busy();
         $('magicBtn').disabled = b;
         $('magicLabel').textContent = b ? 'Игрок занят' : (magicVisible ? 'Вернуться в реальность' : 'Магическое зрение');
-        $('readBtn').disabled = b || magicVisible;
-        $('readLabel').textContent = b ? 'Занят' : (magicVisible ? 'Только в реальности' : 'Сканировать');
+        $('readBtn').disabled = b;
+        $('readLabel').textContent = b ? 'Занят' : 'Магия';
         updateOrbCard();
       }
       function runAction(icon, done) {
@@ -1309,7 +1315,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         updatePlayerOnMap(point, 10, true);
         createObjectMarkers(DEFAULT_CENTER);
         objectAnchorIsDemo = true;
-        setStatus('<strong>Тестовая позиция активна</strong><br>Это условная точка в центре Милана, не ваши реальные координаты. Нажимайте на карту, чтобы перемещаться, а кнопкой «Сканировать» вызывайте эмоции рядом. Для настоящего GPS нажмите кнопку с прицелом справа.');
+        setStatus('<strong>Тестовая позиция активна</strong><br>Это условная точка в центре Милана, не ваши реальные координаты. Нажимайте на карту, чтобы перемещаться, а действием «Считать эмоции» (кнопка «Магия») вызывайте эмоции рядом. Для настоящего GPS нажмите кнопку с прицелом справа.');
         toast('Включена тестовая позиция. GPS не используется.');
       }
 
@@ -1370,7 +1376,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 64';
+      const BUILD = 'сборка 66';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1815,71 +1821,6 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       $('locateBtn').addEventListener('click', locatePlayer);
       $('demoBtn').addEventListener('click', enableDemoPosition);
       $('magicBtn').addEventListener('click', startShift);
-      // ---------- объёмный город (сборка 64), выключается в настройках ----------
-      let cityOn = true;
-      try { cityOn = localStorage.getItem('probCity') !== '0'; } catch (_) {}
-      function windowsImage() {
-        const c = document.createElement('canvas'); c.width = c.height = 64;
-        const g = c.getContext('2d');
-        g.fillStyle = '#1b2048'; g.fillRect(0, 0, 64, 64);
-        for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-          const k = (x * 37 + y * 91 + x * y * 13) % 17;
-          g.fillStyle = k < 2 ? '#ffd58a' : (k === 2 ? '#c98f55' : '#262d5e');
-          g.fillRect(x * 8 + 2, y * 8 + 2, 3, 4);
-        }
-        return g.getImageData(0, 0, 64, 64);
-      }
-      function addCity() {
-        const layers = map.getStyle().layers;
-        const pick = (re, type) => layers.find((l) => !l.id.startsWith('city-') && l.type === type && re.test(l['source-layer'] || ''));
-        const b = pick(/^buildings?$/, 'fill'), r = pick(/^(roads|transportation)$/, 'line'), w = pick(/^water$/, 'fill');
-        if (!b || !r || !w) return false;
-        if (!map.hasImage('city-windows')) map.addImage('city-windows', windowsImage(), { pixelRatio: 2 });
-        const from = (l) => ({ source: l.source, 'source-layer': l['source-layer'] });
-        const poly = ['==', ['geometry-type'], 'Polygon'];
-        const street = ['!', ['in', ['coalesce', ['get', 'kind'], ['get', 'class'], ''], ['literal', ['path', 'rail', 'ferry', 'track', 'other']]]];
-        const h = ['coalesce', ['get', 'render_height'], ['get', 'height'], 12];
-        const width = (a, c) => ['interpolate', ['exponential', 1.6], ['zoom'], 13, a, 18, c];
-        map.addLayer({ id: 'city-night', type: 'background', paint: { 'background-color': '#070a24', 'background-opacity': 0 } });
-        map.addLayer({ id: 'city-water', type: 'line', ...from(w), filter: poly, paint: { 'line-color': '#5a7dff', 'line-width': width(1, 8), 'line-blur': width(1, 7) } });
-        map.addLayer({ id: 'city-glow', type: 'line', ...from(r), filter: street, paint: { 'line-color': '#ff9d3c', 'line-width': width(2, 18), 'line-blur': width(2, 14) } });
-        map.addLayer({ id: 'city-road', type: 'line', ...from(r), filter: street, paint: { 'line-color': '#ffd9a0', 'line-width': width(0.4, 2) } });
-        const walls = (id, paint) => map.addLayer({ id, type: 'fill-extrusion', ...from(b), minzoom: 14, filter: poly, paint: { 'fill-extrusion-height': h, 'fill-extrusion-opacity': 0.88, ...paint } });
-        walls('city-day', { 'fill-extrusion-color': '#d9d3cc' });
-        walls('city-walls', { 'fill-extrusion-pattern': 'city-windows' });
-        walls('city-roof', { 'fill-extrusion-base': h, 'fill-extrusion-height': ['+', h, 0.7], 'fill-extrusion-color': '#343b72' });
-        return true;
-      }
-      const CITY_IDS = ['city-night', 'city-water', 'city-glow', 'city-road', 'city-day', 'city-walls', 'city-roof'];
-      function syncCity() {
-        try {
-          if (!map.getLayer('city-roof') && (!cityOn || !addCity())) return;
-          // город лежит поверх обычной карты, но под кругами, дымкой и кристаллом
-          const ids = map.getStyle().layers.map((l) => l.id);
-          const top = ids.find((id) => /^(accuracy|reach|fog|crystal)/.test(id));
-          const lastBase = ids.reduce((n, id, i) => (/^(city-|accuracy|reach|fog|crystal)/.test(id) ? n : i), 0);
-          if (ids.indexOf('city-night') < lastBase) CITY_IDS.forEach((id) => map.moveLayer(id, top));
-          const night = Math.max(1 - daylight(), magicMix), dark = night > 0.5;
-          CITY_IDS.forEach((id) => {
-            const show = cityOn && (id === 'city-day' ? !dark : (id === 'city-walls' ? dark : true));
-            map.setLayoutProperty(id, 'visibility', show ? 'visible' : 'none');
-          });
-          map.setPaintProperty('city-night', 'background-opacity', 0.6 * night);
-          map.setPaintProperty('city-glow', 'line-opacity', 0.55 * night);
-          map.setPaintProperty('city-road', 'line-opacity', 0.8 * night);
-          map.setPaintProperty('city-water', 'line-opacity', 0.6 * night);
-          map.setPaintProperty('city-roof', 'fill-extrusion-color', dark ? '#343b72' : '#bdb6b0');
-        } catch (e) { console.warn('Объёмный город:', e); }
-      }
-      window.setInterval(syncCity, 500);
-      function cityLabel() { $('cityBtn').textContent = 'Объёмный город: ' + (cityOn ? 'вкл' : 'выкл'); }
-      $('cityBtn').addEventListener('click', () => {
-        cityOn = !cityOn;
-        try { localStorage.setItem('probCity', cityOn ? '1' : '0'); } catch (_) {}
-        cityLabel(); syncCity();
-      });
-      cityLabel();
-
       $('zoomIn').addEventListener('click', () => map.zoomIn());
       $('zoomOut').addEventListener('click', () => map.zoomOut());
       $('northBtn').addEventListener('click', () => map.easeTo({ bearing: 0 }));
@@ -1887,7 +1828,61 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       document.querySelectorAll('[data-soon]').forEach((el) => el.addEventListener('click', () => toast(el.dataset.soon + ': скоро')));
       $('buildNote').textContent = 'Версия 0.3 · ' + BUILD;
       renderClock();
-      $('readBtn').addEventListener('click', readEmotions);
+      // ---------- кнопка «Магия»: веер действий ----------
+      // where: 'real' только в реальности, 'dusk' только в Сумраке; без run действие ещё не готово
+      const SPELLS = [
+        { icon: '👂', name: 'Считать эмоции', where: 'real', run: () => readEmotions() },
+        { icon: '👁', name: 'Всмотреться', where: 'dusk' },
+        { icon: '👣', name: 'Искать след' },
+        { icon: '🛡', name: 'Щит мага' }
+      ];
+      const wheel = document.createElement('div'); wheel.id = 'wheel'; document.body.appendChild(wheel);
+      let hot = null, startedOnItem = false, wasOpen = false;
+      const offText = (a) => (a.where === 'real' && magicVisible ? 'только в реальности' : (a.where === 'dusk' && !magicVisible ? 'только в Сумраке' : (a.run ? '' : 'скоро')));
+      function openWheel() {
+        const r = $('readBtn').getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const R = Math.min(128, window.innerWidth / 2 - 44);
+        wheel.innerHTML = '';
+        SPELLS.forEach((a, i) => {
+          const angle = (155 - i * 130 / (SPELLS.length - 1)) * Math.PI / 180, off = offText(a);
+          const el = document.createElement('button');
+          el.type = 'button'; el.className = 'spell' + (off ? ' off' : ''); el.spell = a;
+          el.innerHTML = '<i>' + a.icon + '</i>' + a.name + (off ? '<small>' + off + '</small>' : '');
+          el.style.left = (cx + R * Math.cos(angle)) + 'px';
+          el.style.top = (cy - R * Math.sin(angle) - 8) + 'px';
+          el.addEventListener('click', () => castSpell(el));
+          wheel.appendChild(el);
+        });
+        wheel.classList.add('open');
+      }
+      function closeWheel() { wheel.classList.remove('open'); hot = null; }
+      function castSpell(el) {
+        if (!wheel.classList.contains('open')) return;
+        const a = el.spell, off = offText(a);
+        closeWheel();
+        if (off) toast(a.name + ': ' + off); else if (!busy()) a.run();
+      }
+      function pointSpell(e) {
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        hot = el && el.closest('.spell');
+        wheel.querySelectorAll('.spell').forEach((x) => x.classList.toggle('hot', x === hot));
+      }
+      $('readBtn').addEventListener('pointerdown', (e) => {
+        if (busy()) return;
+        e.preventDefault();
+        wasOpen = wheel.classList.contains('open');
+        openWheel();
+        try { $('readBtn').setPointerCapture(e.pointerId); } catch (_) {}
+      });
+      $('readBtn').addEventListener('pointermove', (e) => { if (wheel.classList.contains('open')) pointSpell(e); });
+      $('readBtn').addEventListener('pointerup', (e) => {
+        if (!wheel.classList.contains('open')) return;
+        pointSpell(e);
+        if (hot) castSpell(hot); else if (wasOpen) closeWheel();   // короткое нажатие оставляет веер открытым
+      });
+      $('readBtn').addEventListener('pointercancel', closeWheel);
+      $('readBtn').addEventListener('contextmenu', (e) => e.preventDefault());
+      document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#wheel, #readBtn')) closeWheel(); });
       $('resetBtn').addEventListener('click', () => {
         if (!window.confirm(currentUser ? 'Сбросить весь прогресс аккаунта? Он будет удалён и на сервере.' : 'Сбросить весь тестовый прогресс на этом устройстве?')) return;
         save = normalizeSave({}); closeOrb(); persist(); map.triggerRepaint();
