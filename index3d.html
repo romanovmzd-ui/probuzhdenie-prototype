@@ -1190,15 +1190,32 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         // тень и кольцо под ногами: показывают точное место
         const flat = (geo, color, opacity, z) => { const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: T.DoubleSide })); m.position.z = z; scene.add(m); return m; };
         const shadow = flat(new T.CircleGeometry(1.8, 24), 0x000000, 0.28, 0.02);
-        // объёмное кольцо каста: заполняется по часовой стрелке от дальней стороны экрана
-        const ringU = { progress: { value: 0 }, bearing: { value: 0 }, fade: { value: 1 }, color: { value: new T.Color(0x8cc4ff) } };
-        const ring = new T.Mesh(new T.TorusGeometry(5, 0.3, 10, 96), new T.ShaderMaterial({ uniforms: ringU, transparent: true,
-          vertexShader: 'varying vec3 vP; varying vec3 vN; void main(){ vP = position; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-          fragmentShader: 'uniform float progress; uniform float bearing; uniform float fade; uniform vec3 color; varying vec3 vP; varying vec3 vN;'
-            + 'void main(){ float at = fract((atan(vP.x, vP.y) - bearing) / 6.2831853); float on = step(at, progress);'
-            + 'float l = .65 + .45 * max(dot(normalize(vN), normalize(vec3(-.45, -.6, .85))), 0.);'
-            + 'gl_FragColor = vec4(mix(vec3(.75), color, on) * l, mix(.35, 1., on) * fade); }' }));
-        ring.position.z = 0.35; ring.visible = false; ring.renderOrder = 4; scene.add(ring);
+        // кольцо каста из светящихся частиц: слетаются по часовой стрелке и замыкаются в круг на уровне середины маркера
+        const ringU = { progress: { value: 0 }, bearing: { value: 0 }, fade: { value: 1 }, color: { value: new T.Color(0x3d8bff) }, time: uniforms.time, mixv: uniforms.mixv, ratio: { value: 1 } };
+        const COUNT = 220, at = [], spread = [], noise = (n) => Math.abs(Math.sin(n * 12.9898) * 43758.5453) % 1;
+        for (let i = 0; i < COUNT; i++) {
+          at.push(i / COUNT);
+          spread.push(noise(i + 1) - 0.5, noise(i + 501) - 0.5, noise(i + 901));   // разброс по радиусу, по высоте и размер
+        }
+        const dots = new T.BufferGeometry();
+        dots.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(COUNT * 3), 3));
+        dots.setAttribute('at', new T.Float32BufferAttribute(at, 1));
+        dots.setAttribute('spread', new T.Float32BufferAttribute(spread, 3));
+        const ring = new T.Points(dots, new T.ShaderMaterial({ uniforms: ringU, transparent: true, depthWrite: false,
+          vertexShader: 'attribute float at; attribute vec3 spread; uniform float progress; uniform float bearing; uniform float time; uniform float ratio; varying float vA; varying float vHead;'
+            + 'void main(){ float since = progress * 1.06 - at; float arrive = clamp(since / .06, 0., 1.); float loose = 1. - arrive;'
+            + 'float angle = bearing + at * 6.2831853; float r = 4.8 + spread.x * .8 + loose * 2.2;'
+            + 'float z = spread.y * .7 + sin(time * 3. + spread.z * 20.) * .15 + loose * spread.y * 4.;'
+            + 'vA = step(0., since) * (.25 + .75 * arrive) * (.75 + .25 * sin(time * 6. + spread.z * 40.));'
+            + 'vHead = loose * step(progress, .999);'
+            + 'gl_Position = projectionMatrix * modelViewMatrix * vec4(sin(angle) * r, cos(angle) * r, z, 1.);'
+            + 'gl_PointSize = vA > 0. ? (6. + 7. * spread.z * spread.z + 4. * vHead) * ratio : 0.; }',
+          fragmentShader: 'uniform vec3 color; uniform float fade; uniform float mixv; varying float vA; varying float vHead;'
+            + 'void main(){ float d = length(gl_PointCoord - .5) * 2.; if (d > 1.) discard;'
+            + 'float core = 1. - smoothstep(.15, .5, d);'
+            + 'vec3 hot = mix(mix(color, vec3(1.), .28), vec3(.92,.98,1.), mixv);'
+            + 'gl_FragColor = vec4(mix(color * mix(.8, 1., mixv), hot, max(core, vHead * .6)), max(core, pow(1. - d, mix(.8, 1.4, mixv))) * vA * fade); }' }));
+        ring.visible = false; ring.frustumCulled = false; ring.renderOrder = 4; scene.add(ring);
         return { scene, body, head, ring, shadow, uniforms, at: null, from: null, to: null, began: 0, took: 0, timer: null, ringU, pulseAt: 0 };
       }
       function drawAvatar(T, renderer, camera, matrix) {
@@ -1229,10 +1246,12 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         if (!absorbing) a.pulseAt = 0; else if (!a.pulseAt) a.pulseAt = now;
         const pulse = a.pulseAt ? (now - a.pulseAt) / 900 : 1, flashing = !casting && pulse < 1;
         a.ring.visible = casting || flashing;
+        a.ring.position.z = a.body.position.z + 4.9;
+        a.ringU.ratio.value = window.devicePixelRatio || 1;
         a.ring.scale.setScalar(flashing ? 1 + 0.6 * pulse : 1);
         a.ringU.fade.value = flashing ? 1 - pulse : 1;
         a.ringU.progress.value = flashing ? 1 : casting ? Number(el.style.getPropertyValue('--p')) || 0 : 0;
-        a.ringU.color.value.set((flashing && el.style.getPropertyValue('--c').trim()) || '#8cc4ff');
+        a.ringU.color.value.set((flashing && el.style.getPropertyValue('--c').trim()) || '#3d8bff');
         a.ringU.bearing.value = map.getBearing() * Math.PI / 180;
 
         const at = maplibregl.MercatorCoordinate.fromLngLat([a.at.lon, a.at.lat], 0);
@@ -1536,7 +1555,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 73';
+      const BUILD = 'сборка 74';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
