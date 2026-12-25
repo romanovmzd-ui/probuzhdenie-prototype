@@ -108,6 +108,14 @@
     @keyframes absorb { 0% { box-shadow: 0 0 0 0 var(--c), 0 0 22px var(--c); } 30% { box-shadow: 0 0 0 12px var(--c), 0 0 44px var(--c); } 100% { box-shadow: 0 0 0 34px transparent, 0 0 22px #4b9fff; } }
     .mana-gain { position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 16px; font-weight: 800; color: #fff; text-shadow: 0 0 6px var(--c), 0 0 12px var(--c), 0 1px 3px #000; pointer-events: none; animation: gain 2s ease-out .15s both; }
     @keyframes gain { 0% { opacity: 0; margin-bottom: 0; } 15% { opacity: 1; } 75% { opacity: 1; } 100% { opacity: 0; margin-bottom: 34px; } }
+    /* с фигуркой маркер прозрачен: прогресс действия лежит кольцом на земле, значок над головой */
+    .player-dot.avatar { width: 8px; height: 8px; border: 0; background: none; box-shadow: none; animation: none; }
+    .player-dot.avatar.shift { width: 92px; height: 92px; background: none; box-shadow: none; }
+    .player-dot.avatar.shift::before, .player-dot.avatar.absorb::before { content: ''; position: absolute; left: 50%; top: 50%; width: 92px; height: 92px; margin: -46px; inset: auto; left: 50%; top: 50%; border-radius: 50%; transform: scaleY(.5); }
+    .player-dot.avatar.shift::before { background: conic-gradient(#8cc4ff calc(var(--p, 0) * 1turn), rgba(255,255,255,.25) 0); -webkit-mask: radial-gradient(closest-side, transparent 80%, #000 82%); mask: radial-gradient(closest-side, transparent 80%, #000 82%); }
+    .player-dot.avatar.shift::after { position: absolute; left: 50%; bottom: calc(50% + 68px); transform: translateX(-50%); text-shadow: 0 0 8px #4b9fff, 0 1px 3px #000; }
+    .player-dot.avatar.absorb:not(.shift)::before { animation: absorb .9s ease-out .15s both; }
+    .player-dot.avatar .mana-gain { bottom: 74px; }
     .legend { display: none; position: absolute; z-index: 450; right: 12px; bottom: 268px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 11px; background: rgba(10,16,30,.82); color: #d7e3f5; font-size: 10px; line-height: 1.7; pointer-events: none; }
     .legend span { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
     .toast { position: absolute; z-index: 900; top: 50%; left: 50%; transform: translate(-50%,-50%); display: none; max-width: 84vw; padding: 12px 15px; border: 1px solid var(--line); border-radius: 13px; background: #101b31f2; color: white; text-align: center; font-size: 12px; box-shadow: 0 12px 35px #0009; }
@@ -1100,6 +1108,137 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         }
         return best;
       }
+      // ---------- фигурка игрока: низкополигональное тело, в Сумраке грани разгораются снизу вверх ----------
+      const AVATAR_PX = 68;      // рост на экране
+      let avatar = null;
+      function makeAvatar(T) {
+        const JACKET = 0x56657a, PANTS = 0x333b4a, SKIN = 0xc9a58a, SHOE = 0x23262e, HAIR = 0x3d332e, HEIGHT = 10;
+        const uniforms = { mixv: { value: 0 }, time: { value: 0 } };
+        const reveal = `float g = smoothstep(vH - .06, vH + .06, mixv * 1.2 - .1);`;
+        const solid = new T.ShaderMaterial({ uniforms, transparent: true, side: T.DoubleSide,
+          vertexShader: 'attribute vec3 face; attribute vec3 tint; attribute float h; attribute float seed; varying vec3 vN; varying vec3 vT; varying float vH; varying float vS;'
+            + 'void main(){ vN = normalize(mat3(modelMatrix) * face); vT = tint; vH = h; vS = seed; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+          fragmentShader: 'uniform float mixv; uniform float time; varying vec3 vN; varying vec3 vT; varying float vH; varying float vS;'
+            + 'void main(){ float l = max(dot(vN, normalize(vec3(-.5, -.7, .65))), 0.);' + reveal
+            + 'vec3 real = vT * (.55 + .6 * l);'
+            + 'vec3 dusk = mix(vec3(.02,.23,.36), vec3(.32,.92,.93), clamp(l * .85 + vS * .25, 0., 1.));'
+            + 'dusk += vec3(.55,.9,1.) * pow(.5 + .5 * sin(time * 1.6 + vS * 40.), 8.) * .35;'
+            + 'float front = g * (1. - g) * 4.;'
+            + 'gl_FragColor = vec4(mix(real, dusk, g) + vec3(.7,1.,1.) * front, mix(1., .9, g)); }' });
+        const depth = solid.clone(); depth.uniforms = uniforms; depth.colorWrite = false; depth.transparent = true;
+        const lines = new T.ShaderMaterial({ uniforms, transparent: true, depthWrite: false,
+          vertexShader: 'attribute float h; varying float vH; void main(){ vH = h; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+          fragmentShader: 'uniform float mixv; varying float vH; void main(){' + reveal + 'gl_FragColor = vec4(mix(vec3(.06,.08,.12), vec3(.75,1.,1.), g), mix(.3, .6, g)); }' });
+
+        let count = 0;
+        // кусок тела: кольца [x, y, z, полуширина, полуглубина, цвет пояса]; соседние кольца повёрнуты на полшага, отсюда треугольные грани
+        function loft(group, pivot, rings, sides) {
+          const pos = [], face = [], tint = [], h = [], seed = [];
+          const pts = rings.map(([x, y, z, rx, ry], j) => Array.from({ length: sides }, (_, i) => {
+            const a = (i + (j % 2) * 0.5) / sides * Math.PI * 2;
+            return new T.Vector3(x + Math.cos(a) * rx, y + Math.sin(a) * ry, z);
+          }));
+          const centre = (j) => new T.Vector3(rings[j][0], rings[j][1], rings[j][2]);
+          function tri(a, b, c, inside, color) {
+            const n = new T.Vector3().subVectors(b, a).cross(new T.Vector3().subVectors(c, a)).normalize();
+            const mid = new T.Vector3().add(a).add(b).add(c).divideScalar(3);
+            if (n.dot(mid.clone().sub(inside)) < 0) n.negate();
+            const col = new T.Color(color), s = Math.abs(Math.sin(++count * 12.9898) * 43758.5453) % 1;
+            [a, b, c].forEach((v) => {
+              pos.push(v.x - pivot[0], v.y - pivot[1], v.z - pivot[2]); face.push(n.x, n.y, n.z); tint.push(col.r, col.g, col.b);
+              h.push(mid.z / HEIGHT + (s - 0.5) * 0.08); seed.push(s);
+            });
+          }
+          for (let j = 0; j < rings.length - 1; j++) {
+            const inside = centre(j).add(centre(j + 1)).multiplyScalar(0.5), color = rings[j + 1][5];
+            for (let i = 0; i < sides; i++) {
+              const n = (i + 1) % sides, a = pts[j], b = pts[j + 1];
+              if (j % 2 === 0) { tri(a[i], a[n], b[i], inside, color); tri(a[n], b[n], b[i], inside, color); }
+              else { tri(a[i], b[n], b[i], inside, color); tri(a[i], a[n], b[n], inside, color); }
+            }
+          }
+          const last = rings.length - 1;
+          for (let i = 0; i < sides; i++) {
+            const n = (i + 1) % sides;
+            tri(centre(0), pts[0][i], pts[0][n], centre(1), rings[1][5]);
+            tri(centre(last), pts[last][i], pts[last][n], centre(last - 1), rings[last][5]);
+          }
+          const geo = new T.BufferGeometry();
+          [['position', pos, 3], ['face', face, 3], ['tint', tint, 3], ['h', h, 1], ['seed', seed, 1]].forEach(([name, data, size]) => geo.setAttribute(name, new T.Float32BufferAttribute(data, size)));
+          const edges = new T.EdgesGeometry(geo, 4), ep = edges.attributes.position, eh = [];
+          for (let i = 0; i < ep.count; i++) eh.push((ep.getZ(i) + pivot[2]) / HEIGHT);
+          edges.setAttribute('h', new T.Float32BufferAttribute(eh, 1));
+          const pre = new T.Mesh(geo, depth), mesh = new T.Mesh(geo, solid), wire = new T.LineSegments(edges, lines);
+          pre.renderOrder = 1; mesh.renderOrder = 2; wire.renderOrder = 3;
+          group.add(pre, mesh, wire);
+        }
+        const scene = new T.Scene(), root = new T.Group(), body = new T.Group();
+        scene.add(root); root.add(body);
+        const limb = (parent, pivot) => { const g = new T.Group(); g.position.set(...pivot); parent.add(g); return g; };
+        // туловище, шея, голова
+        loft(body, [0, 0, 0], [[0,0,4.6,.72,.46,PANTS], [0,0,5.25,.82,.52,PANTS], [0,0,5.9,.66,.42,JACKET], [0,0,7.1,1.18,.66,JACKET], [0,0,7.9,1.22,.52,JACKET], [0,0,8.2,.42,.32,JACKET]], 7);
+        loft(body, [0, 0, 0], [[0,0,8.05,.3,.3,SKIN], [0,-.04,8.55,.3,.3,SKIN]], 6);
+        loft(body, [0, 0, 0], [[0,-.08,8.45,.34,.36,SKIN], [0,-.06,8.9,.62,.62,SKIN], [0,0,9.5,.68,.68,SKIN], [0,.04,9.95,.5,.54,HAIR], [0,.06,10.15,.16,.18,HAIR]], 7);
+        const arms = [-1, 1].map((s) => {
+          const pivot = [s * 1.18, 0, 7.65], g = limb(body, pivot);
+          loft(g, pivot, [[s*1.15,0,7.9,.3,.32,JACKET], [s*1.45,0,7.3,.42,.42,JACKET], [s*1.72,0,6.2,.25,.27,JACKET], [s*1.92,-.06,5.45,.3,.3,JACKET], [s*2.12,-.14,4.6,.18,.19,JACKET], [s*2.2,-.18,4.2,.26,.17,SKIN], [s*2.27,-.22,3.7,.08,.08,SKIN]], 6);
+          return g;
+        });
+        const legs = [-1, 1].map((s) => {
+          const pivot = [s * 0.45, 0, 5], g = limb(root, pivot);
+          loft(g, pivot, [[s*.45,0,5.1,.42,.45,PANTS], [s*.56,0,4.1,.46,.48,PANTS], [s*.68,0,2.75,.27,.29,PANTS], [s*.73,.03,1.9,.34,.37,PANTS], [s*.84,0,.55,.2,.22,PANTS]], 6);
+          loft(g, pivot, [[s*.86,-.3,0,.36,.7,SHOE], [s*.86,-.22,.35,.34,.58,SHOE], [s*.84,0,.7,.22,.25,SHOE]], 6);
+          return g;
+        });
+        // тень и кольцо под ногами: показывают точное место
+        const flat = (geo, color, opacity, z) => { const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: T.DoubleSide })); m.position.z = z; scene.add(m); return m; };
+        const shadow = flat(new T.CircleGeometry(2.6, 24), 0x000000, 0.28, 0.02);
+        const ring = flat(new T.RingGeometry(3.1, 3.55, 40), 0x4b9fff, 0.9, 0.05);
+        return { scene, root, body, arms, legs, ring, shadow, uniforms, at: null, from: null, to: null, began: 0, took: 0, heading: 0.35, cast: 0, last: 0, timer: null };
+      }
+      function drawAvatar(T, renderer, camera, matrix) {
+        if (!playerPosition) return;
+        if (!avatar) avatar = makeAvatar(T);
+        const a = avatar, now = performance.now(), dt = Math.min(0.1, (now - (a.last || now)) / 1000), t = now / 1000;
+        a.last = now;
+        // дрожание GPS меньше 4 м не двигает фигурку, большой скачок переносит без ходьбы
+        const goal = { lat: playerPosition.lat, lon: playerPosition.lon };
+        if (!a.to) { a.at = { ...goal }; a.from = { ...goal }; a.to = { ...goal }; }
+        const step = distanceM(a.to.lat, a.to.lon, goal.lat, goal.lon);
+        if (step > 4) {
+          a.from = step > 80 ? { ...goal } : { ...a.at };
+          a.to = goal; a.began = now; a.took = step > 80 ? 0 : Math.min(2500, Math.max(600, step * 90));
+          if (step <= 80) a.heading = Math.atan2((goal.lon - a.from.lon) * Math.cos(goal.lat * Math.PI / 180), -(goal.lat - a.from.lat));
+        }
+        const k = a.took ? Math.min(1, (now - a.began) / a.took) : 1, walking = k < 1;
+        a.at = { lat: a.from.lat + (a.to.lat - a.from.lat) * k, lon: a.from.lon + (a.to.lon - a.from.lon) * k };
+        // переход в Сумрак считаем по часам, чтобы грани загорались плавно
+        let mixv = magicMix;
+        if (shift) { const p = Math.min(1, (Date.now() - shift.start) / SHIFT_MS); mixv = shift.to ? p : 1 - p; }
+        a.uniforms.mixv.value = mixv; a.uniforms.time.value = t;
+        const turn = Math.atan2(Math.sin(a.heading - a.root.rotation.z), Math.cos(a.heading - a.root.rotation.z));
+        a.root.rotation.z += turn * Math.min(1, dt * 8);
+        a.cast += ((action ? 1 : 0) - a.cast) * Math.min(1, dt * 5);
+        const swing = walking ? Math.sin(t * 9) * 0.55 : 0, breath = Math.sin(t * 1.8);
+        a.legs[0].rotation.x = swing; a.legs[1].rotation.x = -swing;
+        a.arms[0].rotation.x = -swing * 0.7; a.arms[1].rotation.x = swing * 0.7 - 1.9 * a.cast;   // при касте рука вытянута вперёд
+        a.arms[0].rotation.y = breath * 0.025; a.arms[1].rotation.y = -breath * 0.025;
+        a.body.position.z = walking ? Math.abs(Math.cos(t * 9)) * 0.18 : breath * 0.07;
+        a.ring.material.color.set(0x4b9fff).lerp(new T.Color(0x66f0ee), mixv);
+
+        const at = maplibregl.MercatorCoordinate.fromLngLat([a.at.lon, a.at.lat], 0);
+        const metersPerPixel = 78271.517 * Math.cos(a.at.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
+        const u = at.meterInMercatorCoordinateUnits() * metersPerPixel * AVATAR_PX / 10;   // размер не зависит от приближения
+        camera.projectionMatrix = new T.Matrix4().fromArray(matrix)
+          .multiply(new T.Matrix4().makeTranslation(at.x, at.y, at.z).scale(new T.Vector3(u, -u, u)));
+        renderer.resetState();
+        renderer.clearDepth();
+        renderer.render(a.scene, camera);
+        // в покое достаточно 20 кадров в секунду: бережём батарею
+        if (walking || shift || action || Math.abs(turn) > 0.02 || a.cast > 0.02) map.triggerRepaint();
+        else if (!a.timer) a.timer = window.setTimeout(() => { a.timer = null; map.triggerRepaint(); }, 50);
+      }
+
       function addCrystalLayer() {
         if (!window.THREE) return;   // библиотека не загрузилась: остаются обычные значки
         const T = window.THREE, HEIGHT = 16;
@@ -1123,6 +1262,8 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
             renderer.autoClear = false;
           },
           render(gl, matrix) {
+            renderer.resetState();
+            drawAvatar(T, renderer, camera, matrix);
             renderer.resetState();
             drawEmotions(T, renderer, camera, matrix);
             if (!magicMix) return;
@@ -1265,7 +1406,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         const lngLat = [coords.longitude, coords.latitude];
         if (!playerMarker) {
           const el = document.createElement('div');
-          el.className = 'player-dot';
+          el.className = map.getLayer('crystal') ? 'player-dot avatar' : 'player-dot';
           el.title = 'Ваше местоположение';
           playerMarker = new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat(lngLat).addTo(map);
         } else {
@@ -1385,7 +1526,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 69';
+      const BUILD = 'сборка 70';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1690,7 +1831,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         if (!dayLayers) { toast('Карта ещё загружается. Попробуйте через пару секунд.'); loadVoyager(); return; }
         const to = magicMix ? 0 : 1, el = playerMarker.getElement(), start = Date.now();
         let drawn = 0;
-        shift = { to };
+        shift = { to, start };
         magicVisible = false;          // действия доступны только после перехода
         closeOrb(); closeObject();
         updateButtons();
