@@ -210,6 +210,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
 #fight .ghost{font-size:64px;filter:drop-shadow(0 0 22px #9b6bff)}#fight .omen{color:#c9b8ff;min-height:38px}
 #fight .moves{display:grid;grid-template-columns:1fr 1fr;gap:8px}#fight button{padding:10px;border-radius:14px;border:1px solid #a77bff;background:#1b1646;color:#ece9ff}
 #fight button small{display:block;font-size:10px;color:#aaa6d6}#fight button:disabled{opacity:.4}#fight .flog{font-size:12px;color:#aaa6d6;min-height:96px}
+.welcome.open{z-index:900}
 </style>
 </head>
 <body>
@@ -1195,10 +1196,10 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         return { lastRead: last && Number.isFinite(last.lat) && Number.isFinite(last.lon) ? { lat: last.lat, lon: last.lon, left: !!last.left } : null, xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0, mana: Math.min(MANA_MAX, Math.max(0, Number(parsed.mana) || 0)), light: Number(parsed.light) || 0, dark: Number(parsed.dark) || 0, emotions: Array.isArray(parsed.emotions) ? parsed.emotions.filter((e) => e && EMO_NAMES[e.state] && e.until > Date.now()) : [] };
       }
       function loadSave() {
-        try { return normalizeSave(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')); }
-        catch (_) { return normalizeSave({}); }
+        try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}   // старое общее сохранение больше не нужно
+        return normalizeSave({});
       }
-      function persist() { localStorage.setItem(STORAGE_KEY, JSON.stringify(save)); renderStats(); scheduleSync(); }
+      function persist() { renderStats(); scheduleSync(); }
       function renderStats() {
         const level = Math.floor(save.xp / 100) + 1;
         $('levelValue').textContent = String(level);
@@ -1384,7 +1385,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 68';
+      const BUILD = 'сборка 69';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1439,20 +1440,38 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       function openAuth() { renderAccount(); $('authBackdrop').classList.add('open'); $('authSheet').classList.add('open'); }
       function closeAuth() { $('authBackdrop').classList.remove('open'); $('authSheet').classList.remove('open'); }
 
+      let dirty = false, saving = null;   // есть неотправленное; идущая отправка
       function scheduleSync() {
         if (!sb || !currentUser || !syncReady) return;
-        window.clearTimeout(syncTimer);
-        syncTimer = window.setTimeout(pushProgress, 1500);
+        dirty = true;
+        pushProgress();                   // отправляем сразу после действия
       }
-      async function pushProgress() {
-        if (!sb || !currentUser || kicked) return;
+      function pushProgress() {
+        if (!saving) saving = flushProgress().finally(() => { saving = null; });
+        return saving;
+      }
+      async function flushProgress() {
         window.clearTimeout(syncTimer);
-        syncTimer = null;
-        // сервер сам проверяет, что это устройство всё ещё главное; если нет, вернёт false
-        const { data, error } = await sb.rpc('save_progress', { p_device: deviceId, p_progress: save });
-        if (error) { console.warn('Сохранение не удалось', error); $('syncNote').textContent = 'Не удалось сохранить на сервере: ' + error.message; }
-        else if (data === false) kick();
-        else $('syncNote').textContent = `Аккаунт: ${currentUser.email} · сохранено на сервере`;
+        const user = currentUser;
+        while (dirty && user && currentUser === user && !kicked) {
+          dirty = false;
+          $('syncNote').textContent = 'Сохраняется…';
+          let res;
+          // сервер сам проверяет, что это устройство всё ещё главное; если нет, вернёт false
+          try { res = await sb.rpc('save_progress', { p_device: deviceId, p_progress: save }); }
+          catch (e) { res = { error: e }; }
+          if (currentUser !== user) return;
+          if (res.error) {
+            dirty = true;
+            console.warn('Сохранение не удалось', res.error);
+            $('syncNote').textContent = 'Не сохранено, повторяем: ' + res.error.message;
+            toast('Прогресс пока не сохранён. Не закрывайте страницу.');
+            syncTimer = window.setTimeout(pushProgress, 4000);
+            return;
+          }
+          if (res.data === false) { kick(); return; }
+          $('syncNote').textContent = `Аккаунт: ${user.email} · сохранено на сервере`;
+        }
       }
       function resetLocalProgressView() {
         map.triggerRepaint();
@@ -1466,15 +1485,17 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         }
         if (data && data.progress && typeof data.progress === 'object' && Object.keys(data.progress).length) {
           save = normalizeSave(data.progress);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
           renderStats();
           resetLocalProgressView();
           syncReady = true;
           toast('Прогресс аккаунта загружен.');
         } else {
-          // у аккаунта ещё нет прогресса: сохраняем на сервер то, что есть на этом устройстве
+          // новый аккаунт всегда начинает с нуля
+          save = normalizeSave({});
+          renderStats();
+          resetLocalProgressView();
           syncReady = true;
-          await pushProgress();
+          scheduleSync();
           toast('Аккаунт создан, можно играть.');
         }
         return true;
@@ -1529,13 +1550,13 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         resetShift();
         window.clearTimeout(syncTimer);
         syncTimer = null;
+        dirty = false;
         syncReady = false;
         sessionClaimed = false;
         stopSessionWatch();
         currentUser = null;
         if (watchId !== null && navigator.geolocation) { try { navigator.geolocation.clearWatch(watchId); } catch (_) {} watchId = null; }
         save = normalizeSave({});
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
         renderStats();
         resetLocalProgressView();
         renderAccount();
@@ -1593,10 +1614,13 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         }
       }
       async function doLogout() {
-        if (currentUser) { try { await sb.from('player_positions').delete().eq('user_id', currentUser.id); } catch (_) {} }
-        if (syncTimer) await pushProgress();
+        if (dirty || saving) await pushProgress();
+        if (!currentUser) return;
+        if (dirty && !window.confirm('Нет связи: последние действия не сохранены и пропадут. Всё равно выйти?')) return;
+        const lost = dirty;
+        try { await sb.from('player_positions').delete().eq('user_id', currentUser.id); } catch (_) {}
         try { await sb.auth.signOut({ scope: 'local' }); } catch (_) {}
-        endSession('Вы вышли из аккаунта. Прогресс сохранён.');
+        endSession(lost ? 'Вы вышли. Последние действия не сохранились.' : 'Вы вышли из аккаунта. Прогресс сохранён.');
       }
 
       // ===== Другие игроки: каждые 3 секунды отправляем свою позицию и забираем чужие =====
@@ -1980,10 +2004,11 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       window.addEventListener('orientationchange', () => window.setTimeout(refreshMapSize, 250), { passive: true });
       window.addEventListener('pageshow', () => window.setTimeout(refreshMapSize, 100), { passive: true });
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden && syncTimer) pushProgress();
+        if (document.hidden && dirty) pushProgress();
         if (!document.hidden) { window.setTimeout(refreshMapSize, 150); checkSession(); }
       });
       window.addEventListener('load', () => window.setTimeout(refreshMapSize, 100));
+      window.addEventListener('beforeunload', (e) => { if (dirty || saving) { e.preventDefault(); e.returnValue = ''; } });
     })();
   </script>
 </body>
