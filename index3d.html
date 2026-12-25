@@ -1108,11 +1108,11 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         }
         return best;
       }
-      // ---------- фигурка игрока: низкополигональное тело, в Сумраке грани разгораются снизу вверх ----------
+      // ---------- знак игрока: парящие голова и тело клином, в Сумраке грани разгораются снизу вверх ----------
       const AVATAR_PX = 68;      // рост на экране
       let avatar = null;
       function makeAvatar(T) {
-        const JACKET = 0x56657a, PANTS = 0x333b4a, SKIN = 0xc9a58a, SHOE = 0x23262e, HAIR = 0x3d332e, HEIGHT = 10;
+        const BODY = 0x3f6292, HEAD = 0x5277a8, HEIGHT = 11;
         const uniforms = { mixv: { value: 0 }, time: { value: 0 } };
         const reveal = `float g = smoothstep(vH - .06, vH + .06, mixv * 1.2 - .1);`;
         const solid = new T.ShaderMaterial({ uniforms, transparent: true, side: T.DoubleSide,
@@ -1174,56 +1174,40 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         }
         const scene = new T.Scene(), root = new T.Group(), body = new T.Group();
         scene.add(root); root.add(body);
-        const limb = (parent, pivot) => { const g = new T.Group(); g.position.set(...pivot); parent.add(g); return g; };
-        // туловище, шея, голова
-        loft(body, [0, 0, 0], [[0,0,4.6,.72,.46,PANTS], [0,0,5.25,.82,.52,PANTS], [0,0,5.9,.66,.42,JACKET], [0,0,7.1,1.18,.66,JACKET], [0,0,7.9,1.22,.52,JACKET], [0,0,8.2,.42,.32,JACKET]], 7);
-        loft(body, [0, 0, 0], [[0,0,8.05,.3,.3,SKIN], [0,-.04,8.55,.3,.3,SKIN]], 6);
-        loft(body, [0, 0, 0], [[0,-.08,8.45,.34,.36,SKIN], [0,-.06,8.9,.62,.62,SKIN], [0,0,9.5,.68,.68,SKIN], [0,.04,9.95,.5,.54,HAIR], [0,.06,10.15,.16,.18,HAIR]], 7);
-        const arms = [-1, 1].map((s) => {
-          const pivot = [s * 1.18, 0, 7.65], g = limb(body, pivot);
-          loft(g, pivot, [[s*1.15,0,7.9,.3,.32,JACKET], [s*1.45,0,7.3,.42,.42,JACKET], [s*1.72,0,6.2,.25,.27,JACKET], [s*1.92,-.06,5.45,.3,.3,JACKET], [s*2.12,-.14,4.6,.18,.19,JACKET], [s*2.2,-.18,4.2,.26,.17,SKIN], [s*2.27,-.22,3.7,.08,.08,SKIN]], 6);
-          return g;
-        });
-        const legs = [-1, 1].map((s) => {
-          const pivot = [s * 0.45, 0, 5], g = limb(root, pivot);
-          loft(g, pivot, [[s*.45,0,5.1,.42,.45,PANTS], [s*.56,0,4.1,.46,.48,PANTS], [s*.68,0,2.75,.27,.29,PANTS], [s*.73,.03,1.9,.34,.37,PANTS], [s*.84,0,.55,.2,.22,PANTS]], 6);
-          loft(g, pivot, [[s*.86,-.3,0,.36,.7,SHOE], [s*.86,-.22,.35,.34,.58,SHOE], [s*.84,0,.7,.22,.25,SHOE]], 6);
-          return g;
-        });
+        // детали (плащ, артефакты) добавляются в эти же группы и парят вместе с ними
+        const torso = new T.Group(), head = new T.Group();
+        body.add(torso, head);
+        loft(torso, [0, 0, 0], [[0,0,1.1,.08,.08,BODY], [0,0,4.2,1.05,1.05,BODY], [0,0,6.3,1.95,1.95,BODY], [0,0,7.2,1.6,1.6,BODY], [0,0,7.65,.55,.55,BODY]], 7);
+        loft(head, [0, 0, 0], [[0,0,8.6,.35,.35,HEAD], [0,0,9.0,.9,.9,HEAD], [0,0,9.75,1.15,1.15,HEAD], [0,0,10.5,.9,.9,HEAD], [0,0,10.9,.35,.35,HEAD]], 7);
         // тень и кольцо под ногами: показывают точное место
         const flat = (geo, color, opacity, z) => { const m = new T.Mesh(geo, new T.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: T.DoubleSide })); m.position.z = z; scene.add(m); return m; };
         const shadow = flat(new T.CircleGeometry(2.6, 24), 0x000000, 0.28, 0.02);
         const ring = flat(new T.RingGeometry(3.1, 3.55, 40), 0x4b9fff, 0.9, 0.05);
-        return { scene, root, body, arms, legs, ring, shadow, uniforms, at: null, from: null, to: null, began: 0, took: 0, heading: 0.35, cast: 0, last: 0, timer: null };
+        return { scene, body, head, ring, shadow, uniforms, at: null, from: null, to: null, began: 0, took: 0, timer: null };
       }
       function drawAvatar(T, renderer, camera, matrix) {
         if (!playerPosition) return;
         if (!avatar) avatar = makeAvatar(T);
-        const a = avatar, now = performance.now(), dt = Math.min(0.1, (now - (a.last || now)) / 1000), t = now / 1000;
-        a.last = now;
-        // дрожание GPS меньше 4 м не двигает фигурку, большой скачок переносит без ходьбы
+        const a = avatar, now = performance.now(), t = now / 1000;
+        // дрожание GPS меньше 4 м не двигает знак, малое смещение он проплывает, большой скачок переносит сразу
         const goal = { lat: playerPosition.lat, lon: playerPosition.lon };
         if (!a.to) { a.at = { ...goal }; a.from = { ...goal }; a.to = { ...goal }; }
         const step = distanceM(a.to.lat, a.to.lon, goal.lat, goal.lon);
         if (step > 4) {
           a.from = step > 80 ? { ...goal } : { ...a.at };
           a.to = goal; a.began = now; a.took = step > 80 ? 0 : Math.min(2500, Math.max(600, step * 90));
-          if (step <= 80) a.heading = Math.atan2((goal.lon - a.from.lon) * Math.cos(goal.lat * Math.PI / 180), -(goal.lat - a.from.lat));
         }
-        const k = a.took ? Math.min(1, (now - a.began) / a.took) : 1, walking = k < 1;
+        const k = a.took ? Math.min(1, (now - a.began) / a.took) : 1, moving = k < 1;
         a.at = { lat: a.from.lat + (a.to.lat - a.from.lat) * k, lon: a.from.lon + (a.to.lon - a.from.lon) * k };
         // переход в Сумрак считаем по часам, чтобы грани загорались плавно
         let mixv = magicMix;
         if (shift) { const p = Math.min(1, (Date.now() - shift.start) / SHIFT_MS); mixv = shift.to ? p : 1 - p; }
         a.uniforms.mixv.value = mixv; a.uniforms.time.value = t;
-        const turn = Math.atan2(Math.sin(a.heading - a.root.rotation.z), Math.cos(a.heading - a.root.rotation.z));
-        a.root.rotation.z += turn * Math.min(1, dt * 8);
-        a.cast += ((action ? 1 : 0) - a.cast) * Math.min(1, dt * 5);
-        const swing = walking ? Math.sin(t * 9) * 0.55 : 0, breath = Math.sin(t * 1.8);
-        a.legs[0].rotation.x = swing; a.legs[1].rotation.x = -swing;
-        a.arms[0].rotation.x = -swing * 0.7; a.arms[1].rotation.x = swing * 0.7 - 1.9 * a.cast;   // при касте рука вытянута вперёд
-        a.arms[0].rotation.y = breath * 0.025; a.arms[1].rotation.y = -breath * 0.025;
-        a.body.position.z = walking ? Math.abs(Math.cos(t * 9)) * 0.18 : breath * 0.07;
+        // покой: плавно вверх и вниз, голова чуть отстаёт от тела; тень сжимается на подъёме
+        const rise = Math.sin(t * 1.8);
+        a.body.position.z = 0.35 * rise;
+        a.head.position.z = 0.12 * Math.sin(t * 1.8 - 0.9);
+        a.shadow.scale.setScalar(1 - 0.12 * rise);
         a.ring.material.color.set(0x4b9fff).lerp(new T.Color(0x66f0ee), mixv);
 
         const at = maplibregl.MercatorCoordinate.fromLngLat([a.at.lon, a.at.lat], 0);
@@ -1234,10 +1218,11 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         renderer.resetState();
         renderer.clearDepth();
         renderer.render(a.scene, camera);
-        // в покое достаточно 20 кадров в секунду: бережём батарею
-        if (walking || shift || action || Math.abs(turn) > 0.02 || a.cast > 0.02) map.triggerRepaint();
-        else if (!a.timer) a.timer = window.setTimeout(() => { a.timer = null; map.triggerRepaint(); }, 50);
+        // в покое достаточно 30 кадров в секунду: бережём батарею
+        if (moving || shift) map.triggerRepaint();
+        else if (!a.timer) a.timer = window.setTimeout(() => { a.timer = null; map.triggerRepaint(); }, 33);
       }
+
 
       function addCrystalLayer() {
         if (!window.THREE) return;   // библиотека не загрузилась: остаются обычные значки
@@ -1526,7 +1511,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 70';
+      const BUILD = 'сборка 71';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
