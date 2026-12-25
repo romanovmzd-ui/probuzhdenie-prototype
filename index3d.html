@@ -1575,7 +1575,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 80';
+      const BUILD = 'сборка 81';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1797,10 +1797,14 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
           setAuthMsg('Входим и загружаем прогресс…', true);
           const ok = await onSignedIn(res.data.session.user);
           if (!ok) {
-            try { await sb.auth.signOut({ scope: 'local' }); } catch (_) {}
+            // Сначала сбрасываем локальное состояние, и только потом завершаем
+            // неудачную авторизацию. SIGNED_OUT не должен выглядеть как истечение сессии.
             stopSessionWatch();
-            currentUser = null; syncReady = false; sessionClaimed = false;
+            currentUser = null;
+            syncReady = false;
+            sessionClaimed = false;
             renderAccount();
+            try { await sb.auth.signOut({ scope: 'local' }); } catch (_) {}
             setAuthMsg(authFailMsg || 'Не удалось войти. Попробуйте ещё раз.');
             return;
           }
@@ -2038,7 +2042,13 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
           finally { window.clearTimeout(timer); }
         } }, auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false } });
         sb.auth.onAuthStateChange((event) => {
-          if (event === 'SIGNED_OUT' && currentUser) window.setTimeout(() => { if (currentUser) endSession('Сессия истекла. Войдите снова.'); }, 300);
+          // SIGNED_OUT во время неудачного захвата сессии — ожидаемая очистка,
+          // а не истечение уже работающей игровой сессии.
+          if (event === 'SIGNED_OUT' && currentUser && sessionClaimed) {
+            window.setTimeout(() => {
+              if (currentUser && sessionClaimed) endSession('Сессия истекла. Войдите снова.');
+            }, 300);
+          }
         });
       } else {
         setAuthMsg('Не загрузилась библиотека входа. Проверьте интернет и обновите страницу.');
