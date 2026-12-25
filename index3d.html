@@ -1379,8 +1379,8 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       function normalizeSave(parsed) {
         parsed = parsed || {};
         const last = parsed.lastRead;
-        const da = parsed.dustAt;
-        return { dust: Number(parsed.dust) || 0, dustSpots: Array.isArray(parsed.dustSpots) ? parsed.dustSpots.filter((d) => d && Number.isFinite(d.lat) && Number.isFinite(d.lon)) : [], dustAt: da && Number.isFinite(da.lat) && Number.isFinite(da.lon) ? { lat: da.lat, lon: da.lon, left: !!da.left } : null, lastRead: last && Number.isFinite(last.lat) && Number.isFinite(last.lon) ? { lat: last.lat, lon: last.lon, left: !!last.left } : null, xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0, mana: Math.min(MANA_MAX, Math.max(0, Number(parsed.mana) || 0)), light: Number(parsed.light) || 0, dark: Number(parsed.dark) || 0, emotions: Array.isArray(parsed.emotions) ? parsed.emotions.filter((e) => e && EMO_NAMES[e.state] && e.until > Date.now()) : [] };
+        const da = parsed.dustFrom;
+        return { dust: Number(parsed.dust) || 0, dustSpots: Array.isArray(parsed.dustSpots) ? parsed.dustSpots.filter((d) => d && Number.isFinite(d.lat) && Number.isFinite(d.lon)) : [], dustFrom: da && Number.isFinite(da.lat) && Number.isFinite(da.lon) ? { lat: da.lat, lon: da.lon, left: !!da.left } : null, lastRead: last && Number.isFinite(last.lat) && Number.isFinite(last.lon) ? { lat: last.lat, lon: last.lon, left: !!last.left } : null, xp: Number(parsed.xp) || 0, found: Array.isArray(parsed.found) ? parsed.found : [], items: Number(parsed.items) || 0, mana: Math.min(MANA_MAX, Math.max(0, Number(parsed.mana) || 0)), light: Number(parsed.light) || 0, dark: Number(parsed.dark) || 0, emotions: Array.isArray(parsed.emotions) ? parsed.emotions.filter((e) => e && EMO_NAMES[e.state] && e.until > Date.now()) : [] };
       }
       function loadSave() {
         try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}   // старое общее сохранение больше не нужно
@@ -1574,7 +1574,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 76';
+      const BUILD = 'сборка 77';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -2115,33 +2115,78 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
 
       // ---------- «Всмотреться»: зажать карту и водить линзой в поисках сумеречной пыли ----------
       const GAZE_HOLD_MS = 2000, GAZE_HIT_PX = 34, DUST = '201,168,255';
+      const DUST_MIN_M = 30, DUST_MAX_M = 70, DUST_REACH_M = 75, LENS_PX = 82, LENS_UP_PX = 110;   // линза висит над пальцем
+      // преломление карты под линзой: копия кадра, чуть увеличенная к центру, с мягким краем
+      let lensGL = null;
+      function addLensLayer() {
+        const T = window.THREE;
+        if (!T || map.getLayer('gaze-lens')) return;
+        map.addLayer({
+          id: 'gaze-lens', type: 'custom', renderingMode: '2d',
+          onAdd(m, gl) {
+            if (lensGL) return;
+            const renderer = new T.WebGLRenderer({ canvas: m.getCanvas(), context: gl });
+            renderer.autoClear = false;
+            const uniforms = { screen: { value: null }, center: { value: new T.Vector2() }, radius: { value: 1 } };
+            const material = new T.ShaderMaterial({ uniforms, transparent: true, depthTest: false, depthWrite: false,
+              vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
+              fragmentShader: 'uniform sampler2D screen; uniform vec2 center; uniform float radius;'
+                + 'void main(){ vec2 rel = gl_FragCoord.xy - center; float d = length(rel) / radius; if (d > 1.) discard;'
+                + 'vec2 size = vec2(textureSize(screen, 0));'
+                + 'vec2 p = center + rel * (1. - .3 * (1. - d * d)) + normalize(rel + .001) * sin(d * 9.42) * d * radius * .05;'
+                + 'vec3 c = texture(screen, p / size).rgb; c = mix(c, c * vec3(1.12, 1.02, 1.3) + vec3(.04, .02, .08), 1. - d);'
+                + 'gl_FragColor = vec4(c, 1. - smoothstep(.6, 1., d)); }' });
+            const scene = new T.Scene(), quad = new T.Mesh(new T.PlaneGeometry(2, 2), material);
+            quad.frustumCulled = false; scene.add(quad);
+            lensGL = { renderer, uniforms, scene, camera: new T.Camera(), texture: null };
+          },
+          render() {
+            const lens = gaze && gaze.lens;
+            if (!lens) return;
+            const canvas = map.getCanvas(), box = canvas.getBoundingClientRect(), k = canvas.width / box.width;
+            if (!lensGL.texture || lensGL.texture.image.width !== canvas.width || lensGL.texture.image.height !== canvas.height) {
+              if (lensGL.texture) lensGL.texture.dispose();
+              lensGL.texture = new T.FramebufferTexture(canvas.width, canvas.height, T.RGBAFormat);
+            }
+            lensGL.renderer.resetState();
+            lensGL.renderer.copyFramebufferToTexture(new T.Vector2(0, 0), lensGL.texture);
+            lensGL.uniforms.screen.value = lensGL.texture;
+            lensGL.uniforms.center.value.set((lens.x - box.left) * k, canvas.height - (lens.y - box.top) * k);
+            lensGL.uniforms.radius.value = LENS_PX * k;
+            lensGL.renderer.render(lensGL.scene, lensGL.camera);
+          }
+        });
+      }
       function checkDustWalk() {
-        const at = save.dustAt;
+        const at = save.dustFrom;
         if (!at || at.left || !playerPosition || !(playerPosition.accuracy <= WALK_ACCURACY_M)) return;
         if (distanceM(playerPosition.lat, playerPosition.lon, at.lat, at.lon) > READ_WALK_M) { at.left = true; persist(); }
       }
       function spawnDust() {
         const { lat, lon } = playerPosition, count = 2 + Math.floor(Math.random() * 2), turn = Math.random() * 6.283;
         save.dustSpots = Array.from({ length: count }, (_, i) => {
-          const a = turn + i * 6.283 / count, d = 14 + Math.random() * 24;
+          const a = turn + i * 6.283 / count, d = DUST_MIN_M + Math.random() * (DUST_MAX_M - DUST_MIN_M);
           return { lat: lat + d * Math.cos(a) / 111320, lon: lon + d * Math.sin(a) / (111320 * Math.cos(lat * Math.PI / 180)), n: 1 + Math.floor(Math.random() * 3) };
         });
-        save.dustAt = { lat, lon, left: false };
+        save.dustFrom = { lat, lon, left: false };
         persist();
       }
       function startGaze() {
         if (busy()) return;
         if (!playerPosition) { toast('Сначала определите местоположение или включите тестовую позицию.'); return; }
         checkDustWalk();
-        if (!save.dustAt || save.dustAt.left) spawnDust();
+        if (!save.dustFrom || save.dustFrom.left) spawnDust();
         closeOrb(); closeObject();
         const root = document.createElement('div'); root.id = 'gaze';
         root.innerHTML = '<canvas></canvas><div class="gaze-hint">Зажмите карту и ведите пальцем</div><button type="button">Закрыть взгляд</button>';
         document.body.appendChild(root);
         const canvas = root.querySelector('canvas'), ctx = canvas.getContext('2d'), hint = root.querySelector('.gaze-hint');
-        const run = gaze = { root, finger: null, held: 0, spot: null, flight: null, buzzed: 0, last: performance.now() };
+        const run = gaze = { root, finger: null, lens: null, held: 0, spot: null, flight: null, buzzed: 0, last: performance.now() };
         updateButtons();
-        map.easeTo({ center: [playerPosition.lon, playerPosition.lat], zoom: Math.min(17.5, Math.max(17, map.getZoom())), duration: 500 });
+        // отдаляем так, чтобы вся область поиска помещалась по ширине экрана
+        const fit = Math.log2(78271.517 * Math.cos(playerPosition.lat * Math.PI / 180) * window.innerWidth * 0.43 / DUST_REACH_M);
+        map.easeTo({ center: [playerPosition.lon, playerPosition.lat], zoom: Math.min(17.5, Math.max(16, fit)), duration: 500 });
+        addLensLayer();
         root.querySelector('button').addEventListener('click', stopGaze);
         const point = (e) => ({ x: e.clientX, y: e.clientY, id: e.pointerId });
         canvas.addEventListener('pointerdown', (e) => { if (run.finger) return; run.finger = point(e); canvas.setPointerCapture(e.pointerId); });
@@ -2161,6 +2206,8 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
           const w = root.clientWidth, h = root.clientHeight;
           if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+          const hadLens = !!run.lens;
+          run.lens = null;
           if (run.flight) {   // найденная пыль закручивается и улетает в маркер
             const f = run.flight, k = (now - f.start) / 1100, from = screen(f.spot.lat, f.spot.lon), to = mine();
             for (let i = 0; i < 70; i++) {
@@ -2174,14 +2221,14 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
               if (!here) { stopGaze(); return; }
             }
           } else if (run.finger) {
-            const { x, y } = run.finger;
+            const x = run.finger.x, y = run.finger.y - LENS_UP_PX;
+            run.lens = { x, y };
             let best = null, bestD = Infinity, to = null;
             save.dustSpots.filter(inReach).forEach((s) => { const p = screen(s.lat, s.lon), d = Math.hypot(p.x - x, p.y - y); if (d < bestD) { best = s; bestD = d; to = p; } });
             const near = best ? Math.max(0, 1 - bestD / 170) : 0, hit = bestD <= GAZE_HIT_PX;
-            const lens = ctx.createRadialGradient(x, y, 10, x, y, 78);
-            lens.addColorStop(0, 'rgba(40,20,80,.15)'); lens.addColorStop(0.82, 'rgba(40,20,80,.6)'); lens.addColorStop(1, 'rgba(40,20,80,0)');
-            ctx.fillStyle = lens; ctx.beginPath(); ctx.arc(x, y, 78, 0, 6.283); ctx.fill();
-            ctx.strokeStyle = `rgba(${DUST},${0.45 + 0.4 * near})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 72, 0, 6.283); ctx.stroke();
+            const tint = ctx.createRadialGradient(x, y, 0, x, y, LENS_PX);
+            tint.addColorStop(0, `rgba(${DUST},${0.1 + 0.18 * near})`); tint.addColorStop(1, `rgba(${DUST},0)`);
+            ctx.fillStyle = tint; ctx.beginPath(); ctx.arc(x, y, LENS_PX, 0, 6.283); ctx.fill();
             // пылинки: чем ближе россыпь, тем их больше и тем сильнее они тянутся в её сторону
             const count = 8 + Math.round(52 * near * near), dir = to ? Math.atan2(to.y - y, to.x - x) : 0;
             for (let i = 0; i < count; i++) {
@@ -2202,14 +2249,16 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
             }
           }
           hint.textContent = run.flight ? 'Найдено!' : !save.dustSpots.some(inReach) ? 'Здесь пока пусто. Пыль появится, когда вы отойдёте подальше.' : run.held ? 'Держите…' : 'Зажмите карту и ведите пальцем';
+          if (run.lens || hadLens) map.triggerRepaint();
           window.requestAnimationFrame(frame);
         }
-        const inReach = (s) => distanceM(playerPosition.lat, playerPosition.lon, s.lat, s.lon) <= COLLECT_RADIUS;
+        const inReach = (s) => distanceM(playerPosition.lat, playerPosition.lon, s.lat, s.lon) <= DUST_REACH_M;
         frame();
       }
       function stopGaze() {
         if (!gaze) return;
         gaze.root.remove(); gaze = null;
+        if (map.getLayer('gaze-lens')) map.removeLayer('gaze-lens');
         updateButtons();
       }
 
