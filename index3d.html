@@ -1384,7 +1384,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 67';
+      const BUILD = 'сборка 68';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1836,84 +1836,57 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       document.querySelectorAll('[data-soon]').forEach((el) => el.addEventListener('click', () => toast(el.dataset.soon + ': скоро')));
       $('buildNote').textContent = 'Версия 0.3 · ' + BUILD;
       renderClock();
-      // ---------- БОЙ: движок (без экрана и случайностей, общий для ПвЕ и ПвП) ----------
-      /*ENGINE*/
+      // ---------- бой: считает сервер (battle.sql), телефон только отправляет выбор ----------
       const MOVES = {
-        fire:  { name: 'Файербол', dmg: 22, cost: 15, pri: 0, info: '22 урона' },
-        frost: { name: 'Фриз', dmg: 16, cost: 10, pri: 1, info: '16 урона, быстрее' },
-        ward:  { name: 'Щит мага', block: 14, cost: 8, pri: 2, info: 'гасит 14 урона' },
-        drain: { name: 'Истощение', dmg: 10, cost: 12, pri: 1, drain: 8, info: '10 урона, крадёт 8 маны' },
-        rest:  { name: 'Собрать силу', gain: 14, cost: 0, pri: 2, info: '+14 маны' }
+        fire: ['Файербол', 15, '22 урона'], frost: ['Фриз', 10, '16 урона, быстрее'], ward: ['Щит мага', 8, 'гасит 14 урона'],
+        drain: ['Истощение', 12, '10 урона, крадёт 8 маны'], rest: ['Собрать силу', 0, '+14 маны']
       };
-      const fighter = (name, hp, mp) => ({ name, hp, maxHp: hp, mp, maxMp: mp });
-      // Получает двух бойцов и два действия, возвращает новое состояние и журнал
-      function resolveRound(a, b, ka, kb) {
-        const f = [{ ...a, shield: 0 }, { ...b, shield: 0 }], log = [];
-        const acts = [ka, kb].map((k, i) => (Object.hasOwn(MOVES, k) && MOVES[k].cost <= f[i].mp ? MOVES[k] : MOVES.rest));
-        for (const pri of [2, 1, 0]) {
-          // равный приоритет срабатывает одновременно: у первого игрока нет преимущества
-          const now = [0, 1].filter((i) => acts[i].pri === pri && f[i].hp > 0);
-          now.forEach((i) => { f[i].mp -= acts[i].cost; });
-          now.forEach((i) => {
-            const me = f[i], foe = f[1 - i], m = acts[i];
-            if (m.block) { me.shield = m.block; log.push(me.name + ': ' + m.name); }
-            if (m.gain) { me.mp = Math.min(me.maxMp, me.mp + m.gain); log.push(me.name + ': ' + m.name); }
-            if (m.dmg) {
-              const dmg = Math.max(0, m.dmg - foe.shield);
-              foe.hp = Math.max(0, foe.hp - dmg);
-              log.push(me.name + ': ' + m.name + ', урон ' + dmg);
-              if (m.drain && dmg > 0) { const d = Math.min(m.drain, foe.mp); foe.mp -= d; me.mp = Math.min(me.maxMp, me.mp + d); }
-            }
-          });
-        }
-        f.forEach((x) => { delete x.shield; x.mp = Math.min(x.maxMp, x.mp + 4); });
-        const over = f[0].hp <= 0 || f[1].hp <= 0;
-        const winner = !over ? null : (f[0].hp > 0 ? 0 : (f[1].hp > 0 ? 1 : 'draw'));
-        return { a: f[0], b: f[1], log, winner };
-      }
-      /*END*/
-      // ---------- Сумеречная сущность: бот выбирает ход, не зная хода игрока ----------
-      const OMENS = { fire: 'Сущность наливается жаром…', frost: 'Вокруг сущности густеет холод…', ward: 'Сущность сжимается и уплотняется…', drain: 'Щупальца тянутся к вашей силе…', rest: 'Сущность впитывает Сумрак…' };
-      function botMove(me) {
-        const can = Object.keys(MOVES).filter((k) => MOVES[k].cost <= me.mp && k !== 'rest');
-        if (!can.length || (me.mp < 15 && Math.random() < 0.6)) return 'rest';
-        return can[Math.floor(Math.random() * can.length)];
-      }
       const fight = document.createElement('div'); fight.id = 'fight'; document.body.appendChild(fight);
-      let bt = null;
+      let bt = null, btWait = false, btTimer = null;
+      async function battleCall(fn, args) {
+        if (btWait) return;
+        btWait = true; drawBattle();
+        let res;
+        try { res = await Promise.race([sb.rpc(fn, args), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 10000))]); }
+        catch (e) { res = { error: e }; }
+        btWait = false;
+        if (!fight.classList.contains('open')) return;
+        if (res.error) {
+          console.warn(fn, res.error);
+          drawBattle(/battle_|schema cache/.test(res.error.message || '') ? 'Сервер боя не настроен: выполните battle.sql' : 'Нет связи с сервером. Повторите.');
+          return;
+        }
+        bt = res.data;
+        bt.until = Date.now() + bt.left * 1000;
+        drawBattle();
+      }
       function openBattle() {
-        bt = { me: fighter('Вы', 100, 100), foe: fighter('Сущность', 100, 100), round: 1, log: ['Из Сумрака выступает сущность.'], winner: null };
-        nextTurn();
+        if (!currentUser) { toast('Для боя нужно войти в аккаунт'); return; }
+        bt = null; btWait = false;
         fight.classList.add('open');
+        clearInterval(btTimer);
+        btTimer = setInterval(() => {
+          if (!bt || bt.status !== 'active' || btWait) return;
+          const left = Math.max(0, Math.ceil((bt.until - Date.now()) / 1000));
+          if ($('fightTime')) $('fightTime').textContent = left;
+          if (!left) { bt.until = Date.now() + 5000; playTurn('ward'); }
+        }, 500);
+        battleCall('battle_start');
       }
-      function nextTurn() {
-        bt.plan = botMove(bt.foe);
-        // предчувствие верно в трёх случаях из четырёх
-        const keys = Object.keys(OMENS);
-        bt.omen = OMENS[Math.random() < 0.75 ? bt.plan : keys[Math.floor(Math.random() * keys.length)]];
-        bt.left = 60;
-        drawBattle();
-        clearInterval(bt.timer);
-        bt.timer = setInterval(() => {
-          bt.left -= 1;
-          if (bt.left <= 0) playTurn('ward');
-          else if ($('fightTime')) $('fightTime').textContent = bt.left;
-        }, 1000);
+      const playTurn = (move) => battleCall('battle_turn', { p_battle: bt.id, p_move: move, p_round: bt.round });
+      function closeBattle() {
+        if (bt && bt.status === 'active') sb.rpc('battle_leave', { p_battle: bt.id }).then(() => {}, () => {});
+        clearInterval(btTimer); fight.classList.remove('open'); bt = null;
       }
-      function playTurn(kind) {
-        const r = resolveRound(bt.me, bt.foe, kind, bt.plan);
-        bt.me = r.a; bt.foe = r.b; bt.winner = r.winner;
-        bt.log = r.log.concat(bt.log).slice(0, 6);
-        if (r.winner === null) { bt.round += 1; nextTurn(); return; }
-        clearInterval(bt.timer);
-        drawBattle();
-      }
-      function closeBattle() { clearInterval(bt.timer); fight.classList.remove('open'); }
-      function drawBattle() {
-        const bars = (x) => '<b>' + x.name + '</b><div class="fb hp"><i style="width:' + (100 * x.hp / x.maxHp) + '%"></i></div><small>здоровье ' + x.hp + '</small><div class="fb mp"><i style="width:' + (100 * x.mp / x.maxMp) + '%"></i></div><small>мана ' + x.mp + '</small>';
-        const end = bt.winner === null ? '' : (bt.winner === 0 ? 'Сущность развеяна' : (bt.winner === 1 ? 'Сумрак оказался сильнее' : 'Ничья'));
-        fight.innerHTML = '<div class="box"><div class="who">' + bars(bt.foe) + '</div><div class="ghost">👁</div><div class="omen">' + (end || bt.omen) + '</div><div class="who">' + bars(bt.me) + '</div>'
-          + (end ? '<button data-again>Ещё бой</button>' : '<small>Раунд ' + bt.round + ' · <span id="fightTime">' + bt.left + '</span> с</small><div class="moves">' + Object.entries(MOVES).map(([k, m]) => '<button data-move="' + k + '"' + (m.cost > bt.me.mp ? ' disabled' : '') + '><b>' + m.name + '</b><small>' + m.info + (m.cost ? ' · ' + m.cost + ' маны' : '') + '</small></button>').join('') + '</div>')
+      function drawBattle(problem) {
+        if (!bt) {
+          fight.innerHTML = '<div class="box"><div class="omen">' + (problem || 'Связываемся с сервером…') + '</div>' + (problem ? '<button data-again>Повторить</button>' : '') + '<button data-exit>Закрыть</button></div>';
+          return;
+        }
+        const bars = (x) => '<b>' + (x.name === 'Вы' ? 'Вы' : 'Сущность') + '</b><div class="fb hp"><i style="width:' + (100 * x.hp / x.maxHp) + '%"></i></div><small>здоровье ' + x.hp + '</small><div class="fb mp"><i style="width:' + (100 * x.mp / x.maxMp) + '%"></i></div><small>мана ' + x.mp + '</small>';
+        const end = bt.status === 'active' ? '' : ({ me: 'Сущность развеяна', foe: 'Сумрак оказался сильнее', draw: 'Ничья' }[bt.winner] || 'Бой прерван');
+        fight.innerHTML = '<div class="box"><div class="who">' + bars(bt.foe) + '</div><div class="ghost">👁</div><div class="omen">' + (problem || (btWait ? 'Сервер считает…' : end || bt.omen)) + '</div><div class="who">' + bars(bt.me) + '</div>'
+          + (end ? '<button data-again>Ещё бой</button>' : '<small>Раунд ' + bt.round + ' · <span id="fightTime">' + Math.max(0, Math.ceil((bt.until - Date.now()) / 1000)) + '</span> с</small><div class="moves">' + Object.entries(MOVES).map(([k, m]) => '<button data-move="' + k + '"' + (btWait || m[1] > bt.me.mp ? ' disabled' : '') + '><b>' + m[0] + '</b><small>' + m[2] + (m[1] ? ' · ' + m[1] + ' маны' : '') + '</small></button>').join('') + '</div>')
           + '<div class="flog">' + bt.log.join('<br>') + '</div><button data-exit>' + (end ? 'Закрыть' : 'Отступить') + '</button></div>';
       }
       fight.addEventListener('click', (e) => {
