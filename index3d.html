@@ -1575,7 +1575,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 78';
+      const BUILD = 'сборка 79';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -2133,28 +2133,57 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         updateButtons();
       }
       function makeGhost(T) {
-        const uniforms = { time: { value: 0 }, show: { value: 0 } };
-        // саван: капюшон и рваный колышущийся подол
-        const profile = [[2.5, 0.8], [2.0, 2.2], [1.55, 3.8], [1.9, 5.6], [2.05, 6.6], [1.5, 7.5], [1.65, 8.4], [1.45, 9.5], [0.8, 10.3], [0.02, 10.6]].map(([r, z]) => new T.Vector2(r, z));
-        const shroud = new T.LatheGeometry(profile, 40).rotateX(Math.PI / 2);
-        const material = new T.ShaderMaterial({ uniforms, transparent: true, depthWrite: false, side: T.DoubleSide,
-          vertexShader: 'uniform float time; varying vec3 vN; varying float vZ;'
-            + 'void main(){ vec3 p = position; float a = atan(p.y, p.x); float low = clamp((6.5 - p.z) / 6., 0., 1.);'
-            + 'p.xy *= 1. + low * (.28 * sin(a * 5. + time * 3.) + .12 * sin(a * 9. - time * 4.));'
-            + 'p.x += sin(time * 2. + p.z * .7) * low * .7; p.z += step(p.z, 1.) * sin(a * 7. + time * 2.) * .8;'
-            + 'vN = normalize(mat3(modelMatrix) * normal); vZ = position.z; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }',
-          fragmentShader: 'uniform float show; uniform float time; varying vec3 vN; varying float vZ;'
-            + 'void main(){ float rim = pow(1. - abs(dot(normalize(vN), vec3(0., -.87, .5))), 1.6);'
-            + 'vec3 c = mix(vec3(.07,.02,.14), vec3(.68,.38,1.), rim);'
-            + 'c += vec3(.25,.1,.4) * pow(.5 + .5 * sin(vZ * 1.4 - time * 3.), 6.);'
-            + 'gl_FragColor = vec4(c, (.62 + .35 * rim) * smoothstep(0., 3.5, vZ) * show); }' });
+        const uniforms = { time: { value: 0 }, show: { value: 0 }, ratio: { value: 1 } };
+        const noise = (n) => Math.abs(Math.sin(n * 12.9898) * 43758.5453) % 1;
         const group = new T.Group();
-        group.add(new T.Mesh(shroud, material));
-        const eye = new T.MeshBasicMaterial({ color: 0xd8fff6, transparent: true });
-        [-0.6, 0.6].forEach((x) => { const e = new T.Mesh(new T.SphereGeometry(0.28, 10, 8), eye); e.position.set(x * .9, -1.55, 8.6); e.renderOrder = 6; group.add(e); });
-        group.children[0].renderOrder = 5;
+        const add = (object, order) => { object.renderOrder = order; object.frustumCulled = false; group.add(object); };
+        const points = (count, make, vertexShader, fragmentShader, order) => {
+          const seed = [];
+          for (let i = 0; i < count; i++) seed.push(...make(i));
+          const geo = new T.BufferGeometry();
+          geo.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(count * 3), 3));
+          geo.setAttribute('seed', new T.Float32BufferAttribute(seed, 3));
+          add(new T.Points(geo, new T.ShaderMaterial({ uniforms, transparent: true, depthWrite: false, vertexShader, fragmentShader })), order);
+        };
+        // тело: клубы дыма поднимаются снизу спиралью, расходятся в плечах и тают вверху
+        points(460, (i) => [noise(i + 1), noise(i + 401), noise(i + 809)],
+          'attribute vec3 seed; uniform float time; uniform float ratio; uniform float show; varying float vA; varying float vH;'
+            + 'void main(){ float h = fract(seed.x + time * (.09 + .07 * seed.z));'
+            + 'float wide = .25 + 2.6 * smoothstep(0., .62, h) * (1. - .65 * smoothstep(.66, 1., h));'
+            + 'float a = seed.y * 6.2832 + time * (seed.z - .35) * 1.8 + h * 5.;'
+            + 'float r = wide * sqrt(fract(seed.z * 7.31)) * (1. + .3 * sin(a * 3. + time * 2.));'
+            + 'vec3 p = vec3(cos(a) * r + sin(time * 1.7 + h * 9.) * (1. - h) * .8, sin(a) * r * .7, .4 + h * 11.);'
+            + 'vH = h; vA = smoothstep(0., .15, h) * (1. - smoothstep(.72, 1., h)) * show;'
+            + 'gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); gl_PointSize = (14. + 24. * fract(seed.y * 5.7) * (.4 + wide / 3.)) * ratio; }',
+          'varying float vA; varying float vH; void main(){ float d = length(gl_PointCoord - .5) * 2.; if (d > 1.) discard;'
+            + 'vec3 c = mix(vec3(.16,.04,.3), vec3(.66,.4,1.), smoothstep(.2, 1., d) * .75 + vH * .25);'
+            + 'gl_FragColor = vec4(c, pow(1. - d, 1.1) * vA * .48); }', 5);
+        // пряди: тонкие светящиеся струи, обвивающие дым
+        for (let n = 0; n < 7; n++) {
+          const curve = new T.CatmullRomCurve3(Array.from({ length: 12 }, (_, i) => {
+            const h = i / 11, a = n * 0.9 + h * (3 + noise(n + 3) * 3), r = 0.3 + 3.1 * Math.sin(h * 2.5) * (0.6 + 0.5 * noise(n * 13 + i));
+            return new T.Vector3(Math.cos(a) * r, Math.sin(a) * r * 0.7, 0.6 + h * (7 + 4.5 * noise(n + 11)));
+          }));
+          const material = new T.ShaderMaterial({ uniforms: { time: uniforms.time, show: uniforms.show, shift: { value: n * 1.7 } }, transparent: true, depthWrite: false,
+            vertexShader: 'uniform float time; uniform float shift; varying float vU; void main(){ vU = uv.x; vec3 p = position;'
+              + 'p.x += sin(time * 2.3 + p.z * .9 + shift) * .55; p.y += cos(time * 1.9 + p.z * .7 + shift) * .4;'
+              + 'gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }',
+            fragmentShader: 'uniform float time; uniform float show; uniform float shift; varying float vU;'
+              + 'void main(){ float flow = .55 + .45 * sin(vU * 14. - time * 4. + shift);'
+              + 'gl_FragColor = vec4(mix(vec3(.55,.25,.95), vec3(.88,.75,1.), flow), sin(vU * 3.1416) * (.08 + .28 * flow) * show); }' });
+          add(new T.Mesh(new T.TubeGeometry(curve, 60, 0.22, 5, false), material), 6);
+        }
+        // глаза: две фиолетовые звёздочки с лучами и мягким свечением
+        points(2, (i) => [i ? 1 : -1, i * 2.1, 0],
+          'attribute vec3 seed; uniform float time; uniform float ratio; varying float vP;'
+            + 'void main(){ vP = .85 + .15 * sin(time * 5. + seed.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(seed.x * 1.05, -1.9, 7.6, 1.); gl_PointSize = 48. * vP * ratio; }',
+          'uniform float show; varying float vP; void main(){ vec2 q = (gl_PointCoord - .5) * 2.; float d = length(q); if (d > 1.) discard;'
+            + 'float rays = max(0., 1. - (abs(q.x) * 14. + abs(q.y))) + max(0., 1. - (abs(q.y) * 14. + abs(q.x)));'
+            + 'float core = 1. - smoothstep(.06, .2, d), halo = pow(1. - d, 2.5);'
+            + 'vec3 c = mix(vec3(.7,.3,1.), vec3(1.,.93,1.), core + rays * .5);'
+            + 'gl_FragColor = vec4(c, min(1., core + rays + halo * .8) * .92 * show); }', 7);
         group.visible = false;
-        return { group, uniforms, eye };
+        return { group, uniforms };
       }
       // вызывается из отрисовки маркера: сцена общая, поэтому сущность и маркер правильно заслоняют друг друга
       function moveGhost(T, a, metersPerUnit, now) {
@@ -2172,7 +2201,8 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         g.group.position.set(x, y, 0.8 + 0.4 * Math.sin(now / 350));
         g.group.scale.set(1, 1, 0.2 + 0.8 * rise);
         g.group.rotation.z = far > 0.1 ? Math.atan2(-x, y) : 0;   // глаза смотрят на игрока
-        g.uniforms.time.value = now / 1000; g.uniforms.show.value = rise; g.eye.opacity = rise;
+        g.uniforms.time.value = now / 1000; g.uniforms.show.value = rise;
+        g.uniforms.ratio.value = window.devicePixelRatio || 1;
         if (rise >= 1 && (far < 3.5 || now >= ghost.deadline)) {
           window.setTimeout(() => { burst(0x9b4dff); openBattle(); }, 0);
           clearGhost();
