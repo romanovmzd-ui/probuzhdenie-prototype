@@ -485,7 +485,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         map.triggerRepaint();
         runAction('👂', () => {
           reading = null;
-          if (empty) { map.triggerRepaint(); toast('Эмоции не обнаружены, стоит прогуляться…'); return; }
+          if (empty) { map.triggerRepaint(); burst(0x3d8bff); toast('Эмоции не обнаружены, стоит прогуляться…'); return; }
           save.lastRead = { lat: from.lat, lon: from.lon, left: false };
           const a = Math.random() * 2 * Math.PI, d = 8 + Math.sqrt(Math.random()) * (COLLECT_RADIUS - 10);
           const w = orbWeight(Math.random());
@@ -494,6 +494,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
           effects.push({ lat: born.lat, lon: born.lon, color: 0xf2b300, start: Date.now() });
           persist();
           map.triggerRepaint();
+          burst(0xf2b300);
           toast(`Считана эмоция · ${w}`);
         });
       }
@@ -519,6 +520,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
           effects.push({ lat: e.lat, lon: e.lon, color, start: Date.now() }, { lat: e.lat, lon: e.lon, color, start: Date.now(), flash: true });
           persist();
           showGain(gain, e.state);
+          burst(color);
           map.triggerRepaint();
         });
       }
@@ -546,6 +548,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
           save[side] = (save[side] || 0) + 1;
           persist();
           map.triggerRepaint();
+          burst(side === 'light' ? 0x168cff : 0xe81c0c);
           toast(side === 'light' ? 'Эмоция обращена к Свету' : 'Эмоция обращена к Тьме');
         });
       }
@@ -816,7 +819,8 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       function drawStream(T, renderer, camera, e, z) {   // camera уже стоит в точке эмоции
         if (!turning || turning.id !== e.id || turning.failed || !playerPosition) return;
         const u = fx.streamMaterial.uniforms;
-        u.from.value.set((playerPosition.lon - e.lon) * 111320 * Math.cos(e.lat * Math.PI / 180), (playerPosition.lat - e.lat) * 111320, 2);
+        const mine = markerCentre();
+        u.from.value.set((mine.lon - e.lon) * 111320 * Math.cos(e.lat * Math.PI / 180), (mine.lat - e.lat) * 111320, mine.z);
         u.to.value.set(0, 0, z);
         u.color.value.set(turning.side === 'light' ? 0x168cff : 0xf02410);
         u.age.value = (Date.now() - turning.start) / 1000;
@@ -827,7 +831,8 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         if (!collecting || collecting.id !== e.id || collecting.failed || !playerPosition) return;
         const u = fx.rayMaterial.uniforms, canvas = map.getCanvas();
         u.from.value.set(0, 0, z);
-        u.to.value.set((playerPosition.lon - e.lon) * 111320 * Math.cos(e.lat * Math.PI / 180), (playerPosition.lat - e.lat) * 111320, 1);
+        const mine = markerCentre();
+        u.to.value.set((mine.lon - e.lon) * 111320 * Math.cos(e.lat * Math.PI / 180), (mine.lat - e.lat) * 111320, mine.z);
         u.color.value.set(e.state === 'light' ? 0x168cff : 0xf02410);
         u.age.value = (Date.now() - collecting.start) / 1000;
         u.ratio.value = window.devicePixelRatio || 1;
@@ -1109,6 +1114,14 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       const AVATAR_PX = 68;      // рост на экране
       const LIFT = 0.6;          // остриё парит над землёй
       let avatar = null;
+      let burstFx = null;        // разлёт частиц после завершённого действия
+      const burst = (color) => { burstFx = { start: performance.now(), color }; map.triggerRepaint(); };
+      // середина маркера: сюда и отсюда летят частицы эмоций (высота в метрах зависит от приближения)
+      function markerCentre() {
+        const at = (avatar && avatar.at) || playerPosition;
+        const metersPerPixel = 78271.517 * Math.cos(at.lat * Math.PI / 180) / Math.pow(2, map.getZoom());
+        return { lat: at.lat, lon: at.lon, z: ((avatar ? avatar.body.position.z : LIFT) + 4.9) * metersPerPixel * AVATAR_PX / 10 };
+      }
       function makeAvatar(T) {
         const COLOR = 0x52d6b3, HEIGHT = 11;
         const uniforms = { mixv: { value: 0 }, time: { value: 0 } };
@@ -1242,16 +1255,14 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         a.shadow.scale.setScalar(1 - 0.15 * rise);
         // ход действия и вспышку после сбора берём из состояния маркера
         const el = playerMarker && playerMarker.getElement(), casting = !!el && el.classList.contains('shift');
-        const absorbing = !!el && el.classList.contains('absorb');
-        if (!absorbing) a.pulseAt = 0; else if (!a.pulseAt) a.pulseAt = now;
-        const pulse = a.pulseAt ? (now - a.pulseAt) / 900 : 1, flashing = !casting && pulse < 1;
+        const pulse = burstFx ? (now - burstFx.start) / 900 : 1, flashing = !casting && pulse < 1;
         a.ring.visible = casting || flashing;
         a.ring.position.z = a.body.position.z + 4.9;
         a.ringU.ratio.value = window.devicePixelRatio || 1;
         a.ring.scale.setScalar(flashing ? 1 + 0.6 * pulse : 1);
         a.ringU.fade.value = flashing ? 1 - pulse : 1;
         a.ringU.progress.value = flashing ? 1 : casting ? Number(el.style.getPropertyValue('--p')) || 0 : 0;
-        a.ringU.color.value.set((flashing && el.style.getPropertyValue('--c').trim()) || '#3d8bff');
+        a.ringU.color.value.set(flashing ? burstFx.color : 0x3d8bff);
         a.ringU.bearing.value = map.getBearing() * Math.PI / 180;
 
         const at = maplibregl.MercatorCoordinate.fromLngLat([a.at.lon, a.at.lat], 0);
@@ -1530,6 +1541,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
         const marker = objectLayers.get(selectedObject.id);
         if (marker) setMarkerLook(marker, selectedObject, true);
         $('sheetState').textContent = 'Исследован'; $('exploreBtn').disabled = true; $('exploreBtn').textContent = 'Уже исследован';
+        burst(0x52d6b3);
         toast(`Объект исследован! +25 опыта · ${selectedObject.reward}`);
         setStatus(`<strong>Объект исследован</strong><br>Получено +25 опыта и предмет «${selectedObject.reward}». Прогресс сохранён на устройстве.`);
       }
@@ -1555,7 +1567,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 74';
+      const BUILD = 'сборка 75';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1880,6 +1892,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
           if (t < 1) { window.requestAnimationFrame(step); return; }
           magicVisible = to === 1;
           finishShift();
+          burst(0x3d8bff);
         };
         step();
       }
