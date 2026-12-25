@@ -1575,7 +1575,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 79';
+      const BUILD = 'сборка 80';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -1584,14 +1584,24 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       function netMessage(step, message) {
         return `Нет связи с сервером (шаг «${step}»: ${message}). Проверьте интернет, отключите VPN и блокировщики рекламы и нажмите «Войти» ещё раз.`;
       }
-      // Safari иногда «роняет» запрос ("Load failed"): при сетевой ошибке пробуем ещё до 3 раз
+      // Safari иногда отклоняет fetch с TypeError ("Load failed"), а не возвращает error от Supabase.
+      // Повторяем только сетевые сбои; обычные ошибки авторизации/валидации не повторяем.
       async function retryNet(fn, tries) {
+        const maxTries = Math.max(1, Math.min(tries || 3, 3));
         let last;
-        for (let i = 0; i < (tries || 3); i++) {
-          last = await fn();
+        for (let i = 0; i < maxTries; i++) {
+          try {
+            last = await fn();
+          } catch (e) {
+            const message = e && e.message ? e.message : String(e || 'Network error');
+            if (!isNetworkError(message)) throw e;
+            last = { data: null, error: { message, name: e && e.name ? e.name : 'NetworkError' } };
+          }
           const msg = last && last.error && last.error.message;
           if (!msg || !isNetworkError(msg)) return last;
-          await new Promise((r) => window.setTimeout(r, 600 * (i + 1)));
+          if (i < maxTries - 1) {
+            await new Promise((r) => window.setTimeout(r, 600 * (i + 1)));
+          }
         }
         return last;
       }
@@ -1798,7 +1808,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
           setAuthMsg('');
           hideWelcome();
         } catch (e) {
-          setAuthMsg('Нет связи с сервером. Проверьте интернет.');
+          setAuthMsg(authError(e && e.message ? e.message : String(e)));
         } finally {
           $('authLogin').disabled = false; $('authSignup').disabled = false;
         }
