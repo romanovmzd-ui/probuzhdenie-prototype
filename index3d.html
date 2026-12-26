@@ -213,13 +213,24 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
 .spell.off{opacity:.6}.spell.hot{transform:translate(-50%,-50%) scale(1.18);background:#3b2a86;box-shadow:0 0 24px #5cc8ff}
 
 /* бой */
-#fight{display:none;position:fixed;inset:0;z-index:800;background:#080620f2;color:#ece9ff;overflow:auto;padding:max(12px,env(safe-area-inset-top)) 12px 20px}#fight.open{display:block}
-#fight .box{max-width:440px;margin:0 auto;display:grid;gap:8px;text-align:center}
-#fight .who{text-align:left}.fb{height:8px;border-radius:8px;background:#2a2752;overflow:hidden;margin-top:4px}.fb i{display:block;height:100%}.fb.hp i{background:#57c99a}.fb.mp i{background:#4fb8ff}
-#fight .ghost{font-size:64px;filter:drop-shadow(0 0 22px #9b6bff)}#fight .omen{color:#c9b8ff;min-height:38px}
-#fight .moves{display:grid;grid-template-columns:1fr 1fr;gap:8px}#fight button{padding:10px;border-radius:14px;border:1px solid #a77bff;background:#1b1646;color:#ece9ff}
-#fight button small{display:block;font-size:10px;color:#aaa6d6}#fight button:disabled{opacity:.4}#fight .flog{font-size:12px;color:#aaa6d6;min-height:96px}
-.welcome.open{z-index:900}
+#fight{display:none;position:fixed;inset:0;z-index:800;background:#0d0b2a;color:#ece9ff;font-family:"PT Serif",Georgia,serif;flex-direction:column;padding:max(10px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom));text-align:center;user-select:none;-webkit-user-select:none}
+#fight.open{display:flex}#fight>*{width:100%;max-width:460px;margin:0 auto}
+#fight .top{display:grid;grid-template-columns:1fr 58px 1fr;gap:8px;align-items:start;text-align:left;font-size:13px}
+#fight .side.foe{text-align:right;order:3}#fight .round{width:58px;height:58px;border-radius:50%;border:1px solid #8d85c4;background:#151238;text-align:center;font-size:11px;display:grid;align-content:center}#fight .round b{font-size:24px;line-height:1}
+#fight .bar{height:9px;background:#2a2752;margin:4px 0;border:1px solid #6d66a8;display:flex}#fight .bar i{display:block;height:100%;background:#4fc4ff;transition:width .6s}#fight .foe .bar{justify-content:flex-end}#fight .foe .bar i{background:#c45cff}
+#fight .gems i{display:inline-block;width:8px;height:8px;margin:0 3px;transform:rotate(45deg);background:#7fd6ff;border:1px solid #cfefff}#fight .foe .gems i{background:#d38bff;border-color:#f0d6ff}#fight .side small{color:#aaa6d6;font-size:11px;display:block}
+#fight .arena{flex:1;min-height:150px;position:relative;margin-top:6px}#fight .arena svg{position:absolute;inset:0;width:100%;height:100%}
+#fight .float{animation:fFloat 3.2s ease-in-out infinite}#fight .hit{animation:fHit .6s}#fight .gone{opacity:.12;transition:opacity 1.2s}
+#fight .foeFig{transition:opacity 1.4s}#fight.prep .foeFig{animation:fRise 1.8s both}
+@keyframes fFloat{50%{transform:translateY(-6px)}}@keyframes fHit{20%,60%{opacity:.25;transform:translateX(5px)}40%{transform:translateX(-5px)}}@keyframes fRise{from{opacity:0;transform:translateY(30px) scale(.6)}}
+@media (prefers-reduced-motion:reduce){#fight *{animation:none!important}}
+#fight .omen{color:#d8ccff;border-block:1px solid #56508c;padding:7px 4px;font-size:15px}#fight .last{font-size:12px;color:#aaa6d6;min-height:34px;padding-top:3px}
+#fight button{font:inherit;color:#ece9ff;border:1px solid #8d7ad6;background:#1b1646;border-radius:6px;padding:9px 12px}#fight button:disabled{opacity:.35}
+#fight .moves{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}#fight .moves button{padding:6px 2px;font-size:12px;clip-path:polygon(50% 0,100% 11%,100% 100%,0 100%,0 11%);border-color:var(--c);box-shadow:inset 0 0 18px color-mix(in srgb,var(--c) 45%,transparent)}
+#fight .moves svg{display:block;width:100%;max-width:58px;margin:6px auto 2px;fill:none;stroke:var(--c);stroke-width:3;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 5px var(--c))}#fight .moves small{display:block;color:#aaa6d6;font-size:10px;line-height:1.25}
+#fight .foot{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:8px;font-size:13px}#fight .time b{font-size:22px}
+#fight .go{font-size:19px;padding:14px;border-color:#7fd6ff}#fight.prep .fighting,#fight:not(.prep) .preparing{display:none}
+#fight .journal{position:absolute;left:10px;right:10px;bottom:70px;width:auto;background:#151238;border:1px solid #8d7ad6;padding:12px;font-size:13px;line-height:1.7}#fight .journal[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -1575,7 +1586,7 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       // ---------- Вход, аккаунт и сохранение прогресса ----------
       // Игра открывается только после входа. Сессия начинается ТОЛЬКО при вводе логина и пароля
       // (сохранённого входа нет), поэтому обновление страницы никого не «занимает» автоматически.
-      const BUILD = 'сборка 81';
+      const BUILD = 'сборка 82';
       const EMAIL_KEY = 'probuzhdenie_last_email';
       let authFailMsg = '';
 
@@ -2075,61 +2086,108 @@ button{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-sel
       renderClock();
       // ---------- бой: считает сервер (battle.sql), телефон только отправляет выбор ----------
       const MOVES = {
-        fire: ['Файербол', 15, '22 урона'], frost: ['Фриз', 10, '16 урона, быстрее'], ward: ['Щит мага', 8, 'гасит 14 урона'],
-        drain: ['Истощение', 12, '10 урона, крадёт 8 маны'], rest: ['Собрать силу', 0, '+14 маны']
+        fire: ['Файербол', 15, '22 урона', '#ff9a5c', 'M32 6C36 20 50 24 48 42C46 52 40 58 32 58S16 52 16 41C16 31 24 28 24 18C31 23 31 28 31 31C37 25 35 14 32 6Z'],
+        frost: ['Фриз', 10, '16 урона, быстрее', '#7fd6ff', 'M32 6L39 30L32 56L25 30ZM16 20L27 36L30 56L19 40ZM48 20L37 36L34 56L45 40Z'],
+        drain: ['Истощение', 12, '10 урона, −8 маны', '#c45cff', 'M32 32C38 28 42 38 34 41C24 44 19 30 28 23C40 14 54 27 49 42C43 58 17 58 11 40C6 22 22 6 42 9'],
+        ward: ['Щит мага', 8, 'гасит 14 урона', '#ffd76a', 'M32 7L52 15V31C52 44 43 53 32 58C21 53 12 44 12 31V15Z']
       };
+      // места команд: пока бой 1 на 1, занято первое из пяти
+      const SLOTS = [[100, 308], [160, 270], [44, 268], [158, 342], [42, 340]];
+      const rings = (mirror, c) => SLOTS.map(([x, y], i) => `<ellipse cx="${mirror ? 400 - x : x}" cy="${y}" rx="30" ry="8" fill="${c}" fill-opacity="${i ? 0 : .18}" stroke="${c}" stroke-opacity="${i ? .2 : .9}"/>`).join('');
+      const ARENA = `<svg viewBox="0 0 400 360" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <defs><linearGradient id="fSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d0b2a"/><stop offset=".62" stop-color="#4a3590"/><stop offset=".64" stop-color="#2a2160"/><stop offset="1" stop-color="#0d0b2a"/></linearGradient></defs>
+        <rect y="-200" width="400" height="560" fill="url(#fSky)"/><circle cx="200" cy="100" r="62" fill="none" stroke="#b9a8ff" stroke-opacity=".3"/><circle cx="200" cy="100" r="48" fill="#d9d2ff" fill-opacity=".8"/>
+        <path fill="#1c1748" d="M0 228V130H22V150H40V112H58V175H92V152H108V190H130V160H146V135H162V168H176V120H188V92L196 82L204 96V128H220V108H232V158H250V142H268V186H300V165H322V118H340V170H362V136H400V228Z"/>
+        <path stroke="#8d7ad6" stroke-opacity=".2" fill="none" d="M0 262H400M0 306H400M200 228L40 360M200 228L360 360M200 228V360"/></svg>`;
+      const FIGS = `<svg viewBox="0 0 400 360" preserveAspectRatio="xMidYMax meet" aria-hidden="true">${rings(false, '#4fc4ff')}${rings(true, '#c45cff')}
+        <g transform="translate(100 303)"><g class="meFig"><g class="float" stroke="#d5fff4" stroke-width="1"><path fill="#52d6b3" d="M-28-62L-14-72H14L28-62L0-8Z"/><path fill="#2f9f8a" d="M-28-62L-10-55L0-8ZM28-62L10-55L0-8Z"/><path fill="none" d="M-28-62L-10-55H10L28-62"/><circle cy="-94" r="16" fill="#7fe8d0"/></g></g></g>
+        <g transform="translate(300 303)"><g class="foeFig"><g class="float"><path fill="#8b3fe0" fill-opacity=".55" d="M0-4C-12-24-44-26-34-58C-46-66-36-86-22-82C-28-106-6-112-4-128C8-112 30-108 22-84C40-90 46-66 32-58C46-30 14-24 0-4Z"/><path fill="#2b1260" fill-opacity=".8" d="M0-22C-10-42-28-50-20-72C-18-94 18-96 20-72C30-48 10-42 0-22Z"/><path fill="#f3e6ff" d="M-10-78l2 6 6 2-6 2-2 6-2-6-6-2 6-2ZM10-78l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/></g></g></g></svg>`;
       const fight = document.createElement('div'); fight.id = 'fight'; document.body.appendChild(fight);
-      let bt = null, btWait = false, btTimer = null;
+      const sideBox = (cls, name) => `<div class="side ${cls}">${name}<div class="bar"><i></i></div><div class="gems">${'<i></i>'.repeat(5)}</div><small></small></div>`;
+      fight.innerHTML = `<div class="top">${sideBox('me', 'Вы')}<div class="round">Раунд<b></b></div>${sideBox('foe', 'Сущность')}</div>
+        <div class="arena">${ARENA}${FIGS}</div><div class="omen" role="status"></div><div class="last"></div>
+        <div class="moves fighting">${Object.entries(MOVES).map(([k, [n, cost, info, c, d]]) => `<button data-move="${k}" style="--c:${c}"><svg viewBox="0 0 64 64"><path d="${d}"/></svg>${n}<small>${cost} маны</small><small>${info}</small></button>`).join('')}</div>
+        <button class="go preparing" data-go>В бой</button>
+        <div class="foot"><button data-log class="fighting">Журнал</button><button data-move="rest" class="fighting">Собрать силу +14</button><button data-again class="fighting">Ещё бой</button><button data-exit></button><span class="time fighting"><b></b> с</span></div>
+        <div class="journal" hidden></div>`;
+      const fq = (q) => fight.querySelector(q);
+      let bt = null, btWait = false, btTimer = null, btRun = 0;
       async function battleCall(fn, args) {
         if (btWait) return;
+        const run = btRun;
         btWait = true; drawBattle();
         let res;
         try { res = await Promise.race([sb.rpc(fn, args), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 10000))]); }
         catch (e) { res = { error: e }; }
+        if (run !== btRun) return;   // окно уже закрыли или открыли заново
         btWait = false;
-        if (!fight.classList.contains('open')) return;
         if (res.error) {
           console.warn(fn, res.error);
           drawBattle(/battle_|schema cache/.test(res.error.message || '') ? 'Сервер боя не настроен: выполните battle.sql' : 'Нет связи с сервером. Повторите.');
           return;
         }
+        const old = bt;
         bt = res.data;
         bt.until = Date.now() + bt.left * 1000;
         drawBattle();
+        if (old) ['me', 'foe'].forEach((k) => {
+          if (bt[k].hp >= old[k].hp) return;
+          const g = fq('.' + k + 'Fig'); g.classList.remove('hit'); void g.getBoundingClientRect(); g.classList.add('hit');
+        });
       }
+      // подготовка: сервер ещё не трогаем, поэтому время на ход не идёт
       function openBattle() {
         if (!currentUser) { toast('Для боя нужно войти в аккаунт'); return; }
-        bt = null; btWait = false;
+        btRun++; bt = null; btWait = false;
+        fight.querySelectorAll('.hit, .gone').forEach((g) => g.classList.remove('hit', 'gone'));
+        fq('.journal').hidden = true;
         fight.classList.add('open');
         clearInterval(btTimer);
         btTimer = setInterval(() => {
           if (!bt || bt.status !== 'active' || btWait) return;
           const left = Math.max(0, Math.ceil((bt.until - Date.now()) / 1000));
-          if ($('fightTime')) $('fightTime').textContent = left;
+          fq('.time b').textContent = left;
           if (!left) { bt.until = Date.now() + 5000; playTurn('ward'); }
         }, 500);
-        battleCall('battle_start');
+        drawBattle();
       }
       const playTurn = (move) => battleCall('battle_turn', { p_battle: bt.id, p_move: move, p_round: bt.round });
       function closeBattle() {
         if (bt && bt.status === 'active') sb.rpc('battle_leave', { p_battle: bt.id }).then(() => {}, () => {});
-        clearInterval(btTimer); fight.classList.remove('open'); bt = null;
+        btRun++; clearInterval(btTimer); fight.classList.remove('open'); bt = null;
       }
       function drawBattle(problem) {
-        if (!bt) {
-          fight.innerHTML = '<div class="box"><div class="omen">' + (problem || 'Связываемся с сервером…') + '</div>' + (problem ? '<button data-again>Повторить</button>' : '') + '<button data-exit>Закрыть</button></div>';
-          return;
-        }
-        const bars = (x) => '<b>' + (x.name === 'Вы' ? 'Вы' : 'Сущность') + '</b><div class="fb hp"><i style="width:' + (100 * x.hp / x.maxHp) + '%"></i></div><small>здоровье ' + x.hp + '</small><div class="fb mp"><i style="width:' + (100 * x.mp / x.maxMp) + '%"></i></div><small>мана ' + x.mp + '</small>';
-        const end = bt.status === 'active' ? '' : ({ me: 'Сущность развеяна', foe: 'Сумрак оказался сильнее', draw: 'Ничья' }[bt.winner] || 'Бой прерван');
-        fight.innerHTML = '<div class="box"><div class="who">' + bars(bt.foe) + '</div><div class="ghost">👁</div><div class="omen">' + (problem || (btWait ? 'Сервер считает…' : end || bt.omen)) + '</div><div class="who">' + bars(bt.me) + '</div>'
-          + (end ? '<button data-again>Ещё бой</button>' : '<small>Раунд ' + bt.round + ' · <span id="fightTime">' + Math.max(0, Math.ceil((bt.until - Date.now()) / 1000)) + '</span> с</small><div class="moves">' + Object.entries(MOVES).map(([k, m]) => '<button data-move="' + k + '"' + (btWait || m[1] > bt.me.mp ? ' disabled' : '') + '><b>' + m[0] + '</b><small>' + m[2] + (m[1] ? ' · ' + m[1] + ' маны' : '') + '</small></button>').join('') + '</div>')
-          + '<div class="flog">' + bt.log.join('<br>') + '</div><button data-exit>' + (end ? 'Закрыть' : 'Отступить') + '</button></div>';
+        const full = { hp: 100, maxHp: 100, mp: 100, maxMp: 100 };
+        const over = !!bt && bt.status !== 'active';
+        fight.classList.toggle('prep', !bt);
+        ['me', 'foe'].forEach((k) => {
+          const x = bt ? bt[k] : full;
+          fq(`.${k} .bar i`).style.width = `${(100 * x.hp) / x.maxHp}%`;
+          fight.querySelectorAll(`.${k} .gems i`).forEach((g, i) => { g.style.opacity = 0.18 + 0.82 * Math.max(0, Math.min(1, (x.mp / x.maxMp) * 5 - i)); });
+          fq(`.${k} small`).textContent = `здоровье ${x.hp}, мана ${x.mp}`;
+          fq(`.${k}Fig`).classList.toggle('gone', over && x.hp <= 0);
+        });
+        const end = over ? ({ me: 'Сущность развеяна', foe: 'Сумрак оказался сильнее', draw: 'Ничья' }[bt.winner] || 'Бой прерван') : '';
+        fq('.round b').textContent = bt ? bt.round : 1;
+        fq('.omen').textContent = problem || (btWait ? 'Сервер считает…' : !bt ? 'Из Сумрака выступает сущность. Приготовьтесь.' : end || bt.omen);
+        fq('.last').textContent = bt ? bt.log.slice(0, 2).join(' · ') : '';
+        fq('.journal').innerHTML = bt ? bt.log.join('<br>') : '';
+        fq('.time b').textContent = bt && !over ? Math.max(0, Math.ceil((bt.until - Date.now()) / 1000)) : 0;
+        fight.querySelectorAll('[data-move]').forEach((b) => {
+          const cost = b.dataset.move === 'rest' ? 0 : MOVES[b.dataset.move][1];
+          b.disabled = !bt || over || btWait || cost > bt.me.mp;
+        });
+        fq('[data-go]').disabled = btWait;
+        fq('[data-move="rest"]').hidden = over;
+        fq('[data-again]').hidden = !over;
+        fq('[data-exit]').textContent = over ? 'Закрыть' : 'Отступить';
       }
       fight.addEventListener('click', (e) => {
         const el = e.target.closest('button');
-        if (!el) return;
+        if (!el) { fq('.journal').hidden = true; return; }
         if (el.dataset.move) playTurn(el.dataset.move);
+        else if ('go' in el.dataset) battleCall('battle_start');
+        else if ('log' in el.dataset) fq('.journal').hidden = !fq('.journal').hidden;
         else if ('again' in el.dataset) openBattle();
         else closeBattle();
       });
